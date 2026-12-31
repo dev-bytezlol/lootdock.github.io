@@ -27,7 +27,7 @@ footer{font-size:.85rem}
 <body>
 <header><b>Lootdock</b><a href="#browse">Browse</a><a href="#sell">Sell</a><a href="#staff" id="staffLink" hidden>Staff review</a><a href="#account" id="acc">Log in</a></header>
 <main id="app">Loading…</main>
-<footer>Early test version: no payments or downloads yet. Not affiliated with Mojang or Microsoft.</footer>
+<footer>Early test version: no payments yet. Not affiliated with Mojang or Microsoft. <a href="legal.html">Rules, privacy and imprint</a></footer>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 const db=supabase.createClient('https://urtgrorwlpiapntmmlkt.supabase.co','sb_publishable_7XUSgcljkwmn1pS6UidHtQ_tkjfXevv');
@@ -38,6 +38,11 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 const price=p=>p>0?'€'+Number(p).toFixed(2):'Free';
 const say=t=>{const m=document.getElementById('msg');if(m)m.textContent=t};
 let user=null,staff=false,run=0;
+
+async function download(path){
+  const {data,error}=await db.storage.from('files').createSignedUrl(path,60,{download:true});
+  if(error)say(error.message);else location.href=data.signedUrl;
+}
 
 async function render(){
   const id=++run,h=location.hash.slice(1);
@@ -62,17 +67,25 @@ async function render(){
     }
   }else if(h==='sell'){
     if(!user){app.innerHTML='<h1>Publish a product</h1><p><a href="#account">Log in</a> to sell. No application needed.</p>';return}
-    app.innerHTML=`<h1>Publish a product</h1><form id="f"><input name="creator" placeholder="Creator name" required maxlength="30"><input name="name" placeholder="Product name" required maxlength="60"><select name="category">${opts}</select><input name="price" type="number" min="0" max="999999" step="0.01" placeholder="Price in € (0 = free)" required><textarea name="description" rows="4" placeholder="Description" required maxlength="1000"></textarea><button>Send for review</button></form><p id="msg" role="status"></p>`;
+    app.innerHTML=`<h1>Publish a product</h1><form id="f"><input name="creator" placeholder="Creator name" required maxlength="30"><input name="name" placeholder="Product name" required maxlength="60"><select name="category">${opts}</select><input name="price" type="number" min="0" max="999999" step="0.01" placeholder="Price in € (0 = free)" required><textarea name="description" rows="4" placeholder="Description" required maxlength="1000"></textarea><label>Product file (.jar, .zip or .yml, max. 20 MB)<input name="file" type="file" accept=".jar,.zip,.yml" required></label><button>Send for review</button></form><p id="msg" role="status"></p>`;
     const f=document.getElementById('f');
     f.onsubmit=async e=>{
       e.preventDefault();
-      const {error}=await db.from('products').insert(Object.fromEntries(new FormData(f)));
+      const row=Object.fromEntries(new FormData(f)),file=row.file,btn=f.querySelector('button');
+      delete row.file;
+      if(!/\.(jar|zip|yml)$/i.test(file.name)||file.size>20971520){say('Use a .jar, .zip or .yml file up to 20 MB.');return}
+      btn.disabled=true;say('Uploading…');
+      row.file_path=user.id+'/'+Date.now()+'-'+file.name.replace(/[^a-z0-9._-]/gi,'_');
+      let {error}=await db.storage.from('files').upload(row.file_path,file);
+      if(!error)({error}=await db.from('products').insert(row));
+      btn.disabled=false;
       if(error)say(error.message);else{f.reset();say('Sent for review.')}
     };
   }else if(h==='staff'&&staff){
     const {data,error}=await db.from('products').select('*').eq('status','pending').order('id');
     if(id!==run)return;
-    app.innerHTML='<h1>Waiting for review</h1><p id="msg" role="status"></p>'+(error?esc(error.message):data.map(p=>`<div class="row"><strong>${esc(p.name)}</strong> (${esc(p.category)}, ${price(p.price)}) by ${esc(p.creator)}<p>${esc(p.description)}</p><button data-id="${p.id}" data-s="approved">Approve</button> <button data-id="${p.id}" data-s="rejected">Reject</button></div>`).join('')||'<p>No products waiting.</p>');
+    app.innerHTML='<h1>Waiting for review</h1><p id="msg" role="status"></p>'+(error?esc(error.message):data.map(p=>`<div class="row"><strong>${esc(p.name)}</strong> (${esc(p.category)}, ${price(p.price)}) by ${esc(p.creator)}<p>${esc(p.description)}</p>${p.file_path?`<button data-file="${esc(p.file_path)}">Download file</button> `:'<p>No file.</p>'}<button data-id="${p.id}" data-s="approved">Approve</button> <button data-id="${p.id}" data-s="rejected">Reject</button></div>`).join('')||'<p>No products waiting.</p>');
+    app.querySelectorAll('button[data-file]').forEach(b=>b.onclick=()=>download(b.dataset.file));
     app.querySelectorAll('button[data-id]').forEach(b=>b.onclick=async()=>{
       const {error}=await db.from('products').update({status:b.dataset.s}).eq('id',b.dataset.id);
       if(error)say(error.message);else render();
@@ -82,7 +95,9 @@ async function render(){
     if(id!==run)return;
     if(error){app.textContent='Could not load products: '+error.message;return}
     const one=data.find(p=>'p'+p.id===h);
-    if(one){app.innerHTML=`<p><a href="#browse">Back</a></p><h1>${esc(one.name)}</h1><p>${esc(one.category)} by ${esc(one.creator)}, ${price(one.price)}</p><p class="row">${esc(one.description)}</p><p>Downloads are coming soon.</p>`;return}
+    if(one){app.innerHTML=`<p><a href="#browse">Back</a></p><h1>${esc(one.name)}</h1><p>${esc(one.category)} by ${esc(one.creator)}, ${price(one.price)}</p><p class="row">${esc(one.description)}</p>${one.price>0?'<p>Payments are coming soon.</p>':one.file_path?'<button id="dl">Download</button>':'<p>No file yet.</p>'}<p id="msg" role="status"></p>`;
+      const dl=document.getElementById('dl');if(dl)dl.onclick=()=>download(one.file_path);
+      return}
     app.innerHTML=`<h1>Buy fair. Sell fair.</h1><div class="bar"><input id="q" placeholder="Search products" aria-label="Search"><select id="c" aria-label="Category"><option value="">All categories</option>${opts}</select></div><div id="list"></div>`;
     const q=document.getElementById('q'),c=document.getElementById('c');
     const list=()=>{
