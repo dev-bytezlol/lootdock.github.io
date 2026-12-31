@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Lootdock – Minecraft marketplace (prototype)</title>
+<title>Lootdock – Minecraft marketplace</title>
 <style>
 :root{--bg:#e9f1f4;--ink:#10303a;--card:#fff;--water:#1f6f86;--crate:#f2b134;color-scheme:light}
 @media (prefers-color-scheme:dark){:root{--bg:#0e252d;--ink:#e6f2f5;--card:#163640;--water:#6cc3da;color-scheme:dark}}
@@ -20,66 +20,95 @@ button{background:var(--crate);border-color:var(--crate);color:#10303a;font-weig
 .bar{display:flex;gap:8px;flex-wrap:wrap}.bar input{flex:1}
 .row{display:block;background:var(--card);padding:16px;margin-top:10px;border-left:8px solid var(--crate);color:inherit;text-decoration:none;overflow-wrap:anywhere}
 .row span{float:right;font-weight:700;margin-left:8px}
+#msg{margin-top:12px;font-weight:600}
 footer{font-size:.85rem}
 </style>
 </head>
 <body>
-<header><b>Lootdock</b><a href="#browse">Browse</a><a href="#sell">Sell</a><a href="#staff">Staff review</a></header>
-<main id="app"></main>
-<footer>Prototype: data stays in this browser, no real accounts, payments or downloads. Not affiliated with Mojang or Microsoft.</footer>
+<header><b>Lootdock</b><a href="#browse">Browse</a><a href="#sell">Sell</a><a href="#staff" id="staffLink" hidden>Staff review</a><a href="#account" id="acc">Log in</a></header>
+<main id="app">Loading…</main>
+<footer>Early test version: no payments or downloads yet. Not affiliated with Mojang or Microsoft.</footer>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
-const KEY='lootdock';
-let items=[
-{id:1,name:'Example Lobby Setup',cat:'Setups',price:0,by:'DemoCreator',desc:'Sample listing: a clean lobby with a server selector.',ok:true},
-{id:2,name:'Example Economy Plugin',cat:'Plugins',price:8,by:'DemoCreator',desc:'Sample listing: coins, shop and leaderboard.',ok:true},
-{id:3,name:'Example Rank Config',cat:'Configs',price:3,by:'DemoCreator',desc:'Sample listing: ready-made rank permissions.',ok:true}];
-try{items=JSON.parse(localStorage.getItem(KEY))||items}catch(e){}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(items))}catch(e){}};
-const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const price=p=>p>0?'€'+Number(p).toFixed(2):'Free';
+const db=supabase.createClient('https://urtgrorwlpiapntmmlkt.supabase.co','sb_publishable_7XUSgcljkwmn1pS6UidHtQ_tkjfXevv');
 const app=document.getElementById('app');
 const cats=['Plugins','Setups','Configs'];
 const opts=cats.map(c=>`<option>${c}</option>`).join('');
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const price=p=>p>0?'€'+Number(p).toFixed(2):'Free';
+const say=t=>{const m=document.getElementById('msg');if(m)m.textContent=t};
+let user=null,staff=false,run=0;
 
-function list(){
-  const q=document.getElementById('q').value.toLowerCase(),c=document.getElementById('c').value;
-  const found=items.filter(i=>i.ok&&(!c||i.cat===c)&&(i.name+i.desc).toLowerCase().includes(q));
-  document.getElementById('list').innerHTML=found.map(i=>`<a class="row" href="#p${i.id}"><span>${price(i.price)}</span><strong>${esc(i.name)}</strong><br>${i.cat} by ${esc(i.by)}</a>`).join('')||'<p class="row">Nothing found. Try another word or category.</p>';
-}
-
-function render(){
-  const h=location.hash.slice(1);
-  if(h==='sell'){
-    app.innerHTML=`<h1>Publish a product</h1><p>Anyone can sell. Staff checks every product before it goes live.</p><br>
-    <form id="f"><input name="by" placeholder="Creator name" required maxlength="30">
-    <input name="name" placeholder="Product name" required maxlength="60">
-    <select name="cat">${opts}</select>
-    <input name="price" type="number" min="0" step="0.01" placeholder="Price in € (0 = free)" required>
-    <textarea name="desc" rows="4" placeholder="Description" required maxlength="1000"></textarea>
-    <button>Send for review</button></form><p id="msg" role="status"></p>`;
+async function render(){
+  const id=++run,h=location.hash.slice(1);
+  if(h==='account'){
+    if(user){
+      app.innerHTML=`<h1>Your account</h1><p>${esc(user.email)}</p><br><button id="out">Log out</button><h1>Your products</h1><div id="mine">Loading…</div>`;
+      document.getElementById('out').onclick=()=>db.auth.signOut();
+      const {data,error}=await db.from('products').select('*').eq('owner',user.id).order('id',{ascending:false});
+      if(id!==run)return;
+      document.getElementById('mine').innerHTML=error?esc(error.message):data.map(p=>`<div class="row"><span>${esc(p.status)}</span><strong>${esc(p.name)}</strong></div>`).join('')||'Nothing submitted yet.';
+    }else{
+      app.innerHTML=`<h1>Log in or sign up</h1><form id="f"><input name="email" type="email" placeholder="Email" required autocomplete="email"><input name="password" type="password" placeholder="Password (at least 8 characters)" minlength="8" required><button value="in">Log in</button> <button value="up">Create account</button></form><p id="msg" role="status"></p>`;
+      document.getElementById('f').onsubmit=async e=>{
+        e.preventDefault();
+        const c=Object.fromEntries(new FormData(e.target));
+        const up=e.submitter&&e.submitter.value==='up';
+        const {data,error}=up?await db.auth.signUp({...c,options:{emailRedirectTo:location.origin+location.pathname}}):await db.auth.signInWithPassword(c);
+        if(error)say(error.message);
+        else if(up&&!data.session)say('Check your email to confirm your account.');
+        else location.hash='browse';
+      };
+    }
+  }else if(h==='sell'){
+    if(!user){app.innerHTML='<h1>Publish a product</h1><p><a href="#account">Log in</a> to sell. No application needed.</p>';return}
+    app.innerHTML=`<h1>Publish a product</h1><form id="f"><input name="creator" placeholder="Creator name" required maxlength="30"><input name="name" placeholder="Product name" required maxlength="60"><select name="category">${opts}</select><input name="price" type="number" min="0" max="999999" step="0.01" placeholder="Price in € (0 = free)" required><textarea name="description" rows="4" placeholder="Description" required maxlength="1000"></textarea><button>Send for review</button></form><p id="msg" role="status"></p>`;
     const f=document.getElementById('f');
-    f.onsubmit=e=>{e.preventDefault();
-      items.push({...Object.fromEntries(new FormData(f)),id:Date.now(),ok:false});save();f.reset();
-      document.getElementById('msg').textContent='Sent for review.';};
-  }else if(h==='staff'){
-    const wait=items.filter(i=>!i.ok);
-    app.innerHTML='<h1>Waiting for review</h1>'+(wait.map(i=>`<div class="row"><strong>${esc(i.name)}</strong> (${esc(i.cat)}, ${price(i.price)}) by ${esc(i.by)}<p>${esc(i.desc)}</p><button data-id="${i.id}" data-a="ok">Approve</button> <button data-id="${i.id}" data-a="no">Reject</button></div>`).join('')||'<p>No products waiting.</p>');
-    app.querySelectorAll('button').forEach(b=>b.onclick=()=>{
-      const i=items.find(x=>x.id==b.dataset.id);
-      if(b.dataset.a==='ok')i.ok=true;else items=items.filter(x=>x!==i);
-      save();render();});
-  }else if(h[0]==='p'&&items.some(i=>i.ok&&'p'+i.id===h)){
-    const i=items.find(i=>'p'+i.id===h);
-    app.innerHTML=`<p><a href="#browse">Back</a></p><h1>${esc(i.name)}</h1><p>${esc(i.cat)} by ${esc(i.by)}</p><p class="row">${esc(i.desc)}</p><br><button id="get">${i.price>0?'Buy for '+price(i.price):'Download'}</button><p id="msg" role="status"></p>`;
-    document.getElementById('get').onclick=()=>document.getElementById('msg').textContent='Not available in the prototype yet.';
+    f.onsubmit=async e=>{
+      e.preventDefault();
+      const {error}=await db.from('products').insert(Object.fromEntries(new FormData(f)));
+      if(error)say(error.message);else{f.reset();say('Sent for review.')}
+    };
+  }else if(h==='staff'&&staff){
+    const {data,error}=await db.from('products').select('*').eq('status','pending').order('id');
+    if(id!==run)return;
+    app.innerHTML='<h1>Waiting for review</h1><p id="msg" role="status"></p>'+(error?esc(error.message):data.map(p=>`<div class="row"><strong>${esc(p.name)}</strong> (${esc(p.category)}, ${price(p.price)}) by ${esc(p.creator)}<p>${esc(p.description)}</p><button data-id="${p.id}" data-s="approved">Approve</button> <button data-id="${p.id}" data-s="rejected">Reject</button></div>`).join('')||'<p>No products waiting.</p>');
+    app.querySelectorAll('button[data-id]').forEach(b=>b.onclick=async()=>{
+      const {error}=await db.from('products').update({status:b.dataset.s}).eq('id',b.dataset.id);
+      if(error)say(error.message);else render();
+    });
   }else{
+    const {data,error}=await db.from('products').select('*').eq('status','approved').order('id',{ascending:false});
+    if(id!==run)return;
+    if(error){app.textContent='Could not load products: '+error.message;return}
+    const one=data.find(p=>'p'+p.id===h);
+    if(one){app.innerHTML=`<p><a href="#browse">Back</a></p><h1>${esc(one.name)}</h1><p>${esc(one.category)} by ${esc(one.creator)}, ${price(one.price)}</p><p class="row">${esc(one.description)}</p><p>Downloads are coming soon.</p>`;return}
     app.innerHTML=`<h1>Buy fair. Sell fair.</h1><div class="bar"><input id="q" placeholder="Search products" aria-label="Search"><select id="c" aria-label="Category"><option value="">All categories</option>${opts}</select></div><div id="list"></div>`;
-    document.getElementById('q').oninput=list;
-    document.getElementById('c').onchange=list;
-    list();
+    const q=document.getElementById('q'),c=document.getElementById('c');
+    const list=()=>{
+      const t=q.value.toLowerCase();
+      document.getElementById('list').innerHTML=data.filter(p=>(!c.value||p.category===c.value)&&(p.name+p.description).toLowerCase().includes(t)).map(p=>`<a class="row" href="#p${p.id}"><span>${price(p.price)}</span><strong>${esc(p.name)}</strong><br>${esc(p.category)} by ${esc(p.creator)}</a>`).join('')||'<p class="row">No products found.</p>';
+    };
+    q.oninput=c.onchange=list;list();
   }
 }
-onhashchange=render;render();
+
+async function start(session){
+  user=session?session.user:null;
+  staff=false;
+  if(user){const {data}=await db.from('staff').select('user_id').eq('user_id',user.id);staff=!!(data&&data.length)}
+  document.getElementById('staffLink').hidden=!staff;
+  document.getElementById('acc').textContent=user?'Account':'Log in';
+  render();
+}
+let last;
+db.auth.onAuthStateChange((_,s)=>{
+  const uid=s?s.user.id:null;
+  if(uid===last)return;
+  last=uid;
+  setTimeout(()=>start(s),0);
+});
+onhashchange=render;
 </script>
 </body>
 </html>
