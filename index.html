@@ -100,6 +100,28 @@ async function profile(id){
   };
 }
 
+function reportForm(p){
+  const el=document.createElement('details');
+  el.innerHTML='<summary>Report this product</summary><form><textarea name="reason" placeholder="What is wrong?" required maxlength="500"></textarea><button>Send report</button></form><p role="status"></p>';
+  app.append(el);
+  el.querySelector('form').onsubmit=async e=>{
+    e.preventDefault();
+    const {error}=await db.from('reports').insert({...Object.fromEntries(new FormData(e.target)),product_id:p.id});
+    el.querySelector('p').textContent=!error?'Thanks, staff will check it.':error.code==='23505'?'You already reported this product.':error.message;
+  };
+}
+
+async function reports(id){
+  const {data,error}=await db.from('reports').select('*, products(name,status)').order('id');
+  if(id!==run)return;
+  const box=document.createElement('section');
+  box.innerHTML='<h1>Reports</h1>'+(error?esc(error.message):data.map(x=>`<div class="row"><a href="#p${x.product_id}">${esc(x.products?x.products.name:'Removed product')}</a><p class="desc">${esc(x.reason)}</p><button data-remove="${x.product_id}">Remove product</button> <button data-close="${x.id}">Dismiss report</button></div>`).join('')||'<p>No reports.</p>');
+  app.append(box);
+  const done=({error})=>{if(error)say(error.message);else render()};
+  box.querySelectorAll('[data-remove]').forEach(b=>b.onclick=async()=>done(await db.from('products').update({status:'rejected'}).eq('id',b.dataset.remove)));
+  box.querySelectorAll('[data-close]').forEach(b=>b.onclick=async()=>done(await db.from('reports').delete().eq('id',b.dataset.close)));
+}
+
 async function render(){
   const id=++run,h=location.hash.slice(1);
   if(h==='account'){
@@ -157,6 +179,7 @@ async function render(){
       const {error}=await db.from('products').update({status:b.dataset.s}).eq('id',b.dataset.id);
       if(error)say(error.message);else render();
     });
+    await reports(id);
   }else{
     const {data,error}=await db.from('products').select('*').eq('status','approved').order('id',{ascending:false});
     if(id!==run)return;
@@ -168,6 +191,7 @@ async function render(){
       app.innerHTML=`<p><a href="#browse">Browse</a> / ${esc(one.category)}</p><h1>${esc(one.name)}</h1><div class="layout" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))"><div class="box">${one.img?`<img class="shot" src="${esc(one.img)}" alt="">`:''}<p class="desc">${esc(one.description)}</p></div><div class="box"><h1>${price(one.price)}</h1><p>By <a href="#u${one.owner}">${esc(one.creator)}</a></p><p class="mute">Added ${day(one)}</p><br>${!user?`<p><a href="#account">Log in or sign up</a> to ${one.price>0?'buy':'download'}.</p>`:one.price>0?'<p>Payments are coming soon.</p>':one.file_path?'<button id="dl">Download</button>':'<p>No file yet.</p>'}<p id="msg" role="status"></p></div></div>`;
       const dl=document.getElementById('dl');if(dl)dl.onclick=()=>download(one.file_path);
       await reviews(one,id);
+      if(id===run&&user)reportForm(one);
       return;
     }
     if(h[0]==='u'){
