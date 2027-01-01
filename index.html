@@ -212,6 +212,7 @@ async function settings(el,id){
   if(id!==run)return;
   const my=me.data[0];
   const stats=[['Products',ids.length],['Approved',own.data.filter(p=>p.status==='approved').length],['Downloads',own.data.reduce((a,p)=>a+(p.downloads||0),0)],['Rating',rv.length?(rv.reduce((a,x)=>a+x.stars,0)/rv.length).toFixed(1):'–']];
+  payoutForm(el,id);
   el.insertAdjacentHTML('beforeend',`<div class="cards">${stats.map(x=>`<div class="box"><h1>${x[1]}</h1>${x[0]}</div>`).join('')}</div>${avatar(my.avatar_path)}<form id="pf"><textarea name="bio" placeholder="About you (max. 300 characters)" maxlength="300">${esc(my.bio||'')}</textarea><label>Profile picture (max. 1 MB)<input name="pic" type="file" accept="image/png,image/jpeg,image/webp"></label><button>Save profile</button><p id="pn" role="status"></p></form>`);
   const f=document.getElementById('pf'),note=document.getElementById('pn');
   f.onsubmit=async e=>{
@@ -306,6 +307,52 @@ async function requests(id){
     const {error}=await db.from('requests').delete().eq('id',b.dataset.x);
     if(error)b.textContent=error.message;else render();
   });
+}
+
+async function pp(body){
+  const {data,error}=await db.functions.invoke('paypal',{body});
+  return error?{error:error.message}:data;
+}
+
+async function payBox(p,id){
+  const {data}=await db.from('purchases').select('order_id').eq('product_id',p.id).eq('buyer',user.id).limit(1);
+  const el=document.getElementById('pay');
+  if(id!==run||!el)return;
+  const own=user.id===p.owner,bought=data&&data.length;
+  el.innerHTML=`<button>${own||bought?'Download':'Pay with PayPal (test)'}</button>${own||bought?'':'<p class="mute">Other payment methods: message the creator.</p>'}<p role="status"></p>`;
+  const b=el.querySelector('button');
+  b.onclick=async()=>{
+    if(own){download(p.file_path);return}
+    b.disabled=true;
+    const res=await pp(bought?{action:'download',productId:p.id}:{action:'create',productId:p.id,site:location.origin+location.pathname});
+    b.disabled=false;
+    if(res.url)location.href=res.url;else el.querySelector('[role=status]').textContent=res.error;
+  };
+}
+
+async function payoutForm(el,id){
+  const {data,error}=await db.from('paypal_accounts').select('email').eq('user_id',user.id);
+  if(id!==run||error)return;
+  const f=document.createElement('form');
+  f.innerHTML=`<br><label>PayPal business email for your sales<input name="email" type="email" required value="${esc(data[0]?data[0].email:'')}"></label><button>Save PayPal</button><p role="status"></p>`;
+  el.append(f);
+  f.onsubmit=async e=>{
+    e.preventDefault();
+    const {error}=await db.from('paypal_accounts').upsert({user_id:user.id,email:f.email.value.trim()});
+    f.querySelector('[role=status]').textContent=error?error.message:'Saved.';
+  };
+}
+
+let returned=false;
+async function finishPayment(){
+  const q=new URLSearchParams(location.search),token=q.get('token');
+  if(returned||!token||!user)return;
+  returned=true;
+  if(q.get('cancelled')){history.replaceState(null,'',location.pathname+location.hash);return}
+  app.textContent='Checking your payment…';
+  const res=await pp({action:'capture',orderId:token});
+  if(res.error){alert('Payment: '+res.error+' Reload the page to try again.');return}
+  history.replaceState(null,'',location.pathname+'#p'+res.productId);
 }
 
 async function render(){
@@ -416,7 +463,7 @@ async function render(){
     const day=p=>new Date(p.created_at).toLocaleDateString('en-GB');
     const one=data.find(p=>'p'+p.id===h);
     if(one){
-      app.innerHTML=`<p><a href="#browse">Browse</a> / ${esc(one.category)}</p><h1>${esc(one.name)}</h1><div class="layout" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))"><div class="box">${one.img?`<img class="shot" src="${esc(one.img)}" alt="">`:''}<p class="desc">${esc(one.description)}</p></div><div class="box"><h1>${price(one.price)}</h1><p>By <a href="#u${one.owner}">${esc(one.creator)}</a></p><p class="mute">Added ${day(one)}</p>${one.version?`<p class="mute">Version ${esc(one.version)}</p>`:''}${one.changelog?`<p class="desc">${esc(one.changelog)}</p>`:''}<p class="mute">Downloads: ${one.downloads||0}</p><br>${one.category==='Services'?(user?'<p id="contact">Loading contact…</p>':'<p><a href="#account">Log in</a> to contact the creator.</p>'):!user?`<p><a href="#account">Log in or sign up</a> to ${one.price>0?'buy':'download'}.</p>`:one.price>0?'<p>Payments are coming soon.</p>':one.file_path?'<button id="dl">Download</button>':'<p>No file yet.</p>'}<p id="msg" role="status"></p></div></div>`;
+      app.innerHTML=`<p><a href="#browse">Browse</a> / ${esc(one.category)}</p><h1>${esc(one.name)}</h1><div class="layout" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))"><div class="box">${one.img?`<img class="shot" src="${esc(one.img)}" alt="">`:''}<p class="desc">${esc(one.description)}</p></div><div class="box"><h1>${price(one.price)}</h1><p>By <a href="#u${one.owner}">${esc(one.creator)}</a></p><p class="mute">Added ${day(one)}</p>${one.version?`<p class="mute">Version ${esc(one.version)}</p>`:''}${one.changelog?`<p class="desc">${esc(one.changelog)}</p>`:''}<p class="mute">Downloads: ${one.downloads||0}</p><br>${one.category==='Services'?(user?'<p id="contact">Loading contact…</p>':'<p><a href="#account">Log in</a> to contact the creator.</p>'):!user?`<p><a href="#account">Log in or sign up</a> to ${one.price>0?'buy':'download'}.</p>`:one.price>0?'<div id="pay">Loading…</div>':one.file_path?'<button id="dl">Download</button>':'<p>No file yet.</p>'}<p id="msg" role="status"></p></div></div>`;
       const fav=document.createElement('button');
       const label=()=>{fav.textContent=saved().includes(one.id)?'★ Saved':'☆ Save'};
       fav.onclick=()=>{
@@ -449,6 +496,7 @@ async function render(){
       app.querySelector('h1').after(share);
       const more=data.filter(p=>p.owner===one.owner&&p.id!==one.id).slice(0,3);
       if(more.length)app.insertAdjacentHTML('beforeend','<h1>More from this creator</h1>'+more.map(p=>`<a class="row" href="#p${p.id}"><div><span>${price(p.price)}</span><strong>${esc(p.name)}</strong></div></a>`).join(''));
+      if(user&&one.price>0&&one.category!=='Services')await payBox(one,id);
       await reviews(one,id);
       if(id===run&&user)reportForm(one);
       return;
@@ -497,6 +545,7 @@ async function start(session){
   document.getElementById('staffLink').hidden=!staff;
   document.getElementById('inboxLink').hidden=!user;
   document.getElementById('acc').textContent=user?'Account':'Log in';
+  await finishPayment();
   render();
 }
 let last;
