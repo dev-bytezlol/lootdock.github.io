@@ -125,7 +125,7 @@ async function reports(id){
   box.innerHTML='<h1>Reports</h1>'+(error?esc(error.message):data.map(x=>`<div class="row"><a href="#p${x.product_id}">${esc(x.products?x.products.name:'Removed product')}</a><p class="desc">${esc(x.reason)}</p><button data-remove="${x.product_id}">Remove product</button> <button data-close="${x.id}">Dismiss report</button></div>`).join('')||'<p>No reports.</p>');
   app.append(box);
   const done=({error})=>{if(error)say(error.message);else render()};
-  box.querySelectorAll('[data-remove]').forEach(b=>b.onclick=async()=>done(await db.from('products').update({status:'rejected'}).eq('id',b.dataset.remove)));
+  box.querySelectorAll('[data-remove]').forEach(b=>b.onclick=async()=>done(await db.from('products').update({status:'rejected',reject_reason:'Removed after a report.'}).eq('id',b.dataset.remove)));
   box.querySelectorAll('[data-close]').forEach(b=>b.onclick=async()=>done(await db.from('reports').delete().eq('id',b.dataset.close)));
 }
 
@@ -236,6 +236,27 @@ function manage(rows){
   });
 }
 
+async function admin(id){
+  const [p,u,b]=await Promise.all([
+    db.from('products').select('status'),
+    db.from('profiles').select('*').order('username'),
+    db.from('bans').select('user_id')]);
+  const err=p.error||u.error||b.error;
+  if(id!==run||err)return;
+  const banned=b.data.map(x=>x.user_id);
+  const stats=[...['pending','approved','rejected'].map(k=>[k,p.data.filter(x=>x.status===k).length]),['users',u.data.length]];
+  const box=document.createElement('section');
+  box.innerHTML=`<h1>Overview</h1><div class="cards">${stats.map(x=>`<div class="box"><h1>${x[1]}</h1>${x[0]}</div>`).join('')}</div><h1>Users</h1>${u.data.filter(x=>x.user_id!==user.id).map(x=>`<div class="row"><a href="#u${x.user_id}">${esc(x.username)}</a> <button data-ban="${x.user_id}">${banned.includes(x.user_id)?'Unblock':'Block'}</button></div>`).join('')}`;
+  app.append(box);
+  box.querySelectorAll('[data-ban]').forEach(btn=>btn.onclick=async()=>{
+    const uid=btn.dataset.ban,is=banned.includes(uid);
+    if(!is&&!btn.dataset.sure){btn.dataset.sure=1;btn.textContent='Click again: block and hide products';return}
+    let {error}=is?await db.from('bans').delete().eq('user_id',uid):await db.from('bans').insert({user_id:uid});
+    if(!error&&!is)({error}=await db.from('products').update({status:'rejected',reject_reason:'Account blocked.'}).eq('owner',uid));
+    if(error)say(error.message);else render();
+  });
+}
+
 async function render(){
   const id=++run,h=location.hash.slice(1);
   if(recovery){
@@ -260,7 +281,7 @@ async function render(){
       profile(id);
       const {data,error}=await db.from('products').select('*').eq('owner',user.id).order('id',{ascending:false});
       if(id!==run)return;
-      document.getElementById('mine').innerHTML=error?esc(error.message):data.map(p=>`<div class="row"><span>${esc(p.status)}</span><strong>${esc(p.name)}</strong><br>${p.category==='Services'?'':`<button data-up="${p.id}">Upload new version</button>`} <button data-edit="${p.id}">Edit</button> <button data-rm="${p.id}">Delete</button></div>`).join('')||'Nothing submitted yet.';
+      document.getElementById('mine').innerHTML=error?esc(error.message):data.map(p=>`<div class="row"><span>${esc(p.status)}</span><strong>${esc(p.name)}</strong><br>${p.status==='rejected'&&p.reject_reason?`<p>Reason: ${esc(p.reject_reason)}</p>`:''}${p.category==='Services'?'':`<button data-up="${p.id}">Upload new version</button>`} <button data-edit="${p.id}">Edit</button> <button data-rm="${p.id}">Delete</button></div>`).join('')||'Nothing submitted yet.';
       document.querySelectorAll('[data-up]').forEach(b=>b.onclick=()=>updateForm(b));
       manage(data);
     }else{
@@ -321,13 +342,16 @@ async function render(){
     const {data,error}=await db.from('products').select('*').eq('status','pending').order('id');
     if(data)await pics(data);
     if(id!==run)return;
-    app.innerHTML='<h1>Waiting for review</h1><p id="msg" role="status"></p>'+(error?esc(error.message):data.map(p=>`<div class="row"><strong>${esc(p.name)}</strong> (${esc(p.category)}, ${price(p.price)}) by ${esc(p.creator)}${p.img?`<img class="shot" src="${esc(p.img)}" alt="">`:''}<p>${esc(p.description)}</p>${p.changelog?`<p class="desc">Update ${esc(p.version)}: ${esc(p.changelog)}</p>`:''}${p.file_path?`<button data-file="${esc(p.file_path)}">Download file</button> `:'<p>No file.</p>'}<button data-id="${p.id}" data-s="approved">Approve</button> <button data-id="${p.id}" data-s="rejected">Reject</button></div>`).join('')||'<p>No products waiting.</p>');
+    app.innerHTML='<h1>Waiting for review</h1><p id="msg" role="status"></p>'+(error?esc(error.message):data.map(p=>`<div class="row"><strong>${esc(p.name)}</strong> (${esc(p.category)}, ${price(p.price)}) by ${esc(p.creator)}${p.img?`<img class="shot" src="${esc(p.img)}" alt="">`:''}<p>${esc(p.description)}</p>${p.changelog?`<p class="desc">Update ${esc(p.version)}: ${esc(p.changelog)}</p>`:''}${p.file_path?`<button data-file="${esc(p.file_path)}">Download file</button> `:'<p>No file.</p>'}<input data-why="${p.id}" placeholder="Reason if rejected" maxlength="300"> <button data-id="${p.id}" data-s="approved">Approve</button> <button data-id="${p.id}" data-s="rejected">Reject</button></div>`).join('')||'<p>No products waiting.</p>');
     app.querySelectorAll('button[data-file]').forEach(b=>b.onclick=()=>download(b.dataset.file));
     app.querySelectorAll('button[data-id]').forEach(b=>b.onclick=async()=>{
-      const {error}=await db.from('products').update({status:b.dataset.s}).eq('id',b.dataset.id);
+      const why=app.querySelector(`[data-why="${b.dataset.id}"]`).value.trim();
+      if(b.dataset.s==='rejected'&&!why){say('Enter a reason first.');return}
+      const {error}=await db.from('products').update({status:b.dataset.s,reject_reason:b.dataset.s==='rejected'?why:null}).eq('id',b.dataset.id);
       if(error)say(error.message);else render();
     });
     await reports(id);
+    await admin(id);
   }else{
     const {data,error}=await db.from('products').select('*').eq('status','approved').order('id',{ascending:false});
     if(id!==run)return;
