@@ -188,8 +188,11 @@ async function render(){
     const day=p=>new Date(p.created_at).toLocaleDateString('en-GB');
     const one=data.find(p=>'p'+p.id===h);
     if(one){
-      app.innerHTML=`<p><a href="#browse">Browse</a> / ${esc(one.category)}</p><h1>${esc(one.name)}</h1><div class="layout" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))"><div class="box">${one.img?`<img class="shot" src="${esc(one.img)}" alt="">`:''}<p class="desc">${esc(one.description)}</p></div><div class="box"><h1>${price(one.price)}</h1><p>By <a href="#u${one.owner}">${esc(one.creator)}</a></p><p class="mute">Added ${day(one)}</p><br>${!user?`<p><a href="#account">Log in or sign up</a> to ${one.price>0?'buy':'download'}.</p>`:one.price>0?'<p>Payments are coming soon.</p>':one.file_path?'<button id="dl">Download</button>':'<p>No file yet.</p>'}<p id="msg" role="status"></p></div></div>`;
-      const dl=document.getElementById('dl');if(dl)dl.onclick=()=>download(one.file_path);
+      app.innerHTML=`<p><a href="#browse">Browse</a> / ${esc(one.category)}</p><h1>${esc(one.name)}</h1><div class="layout" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))"><div class="box">${one.img?`<img class="shot" src="${esc(one.img)}" alt="">`:''}<p class="desc">${esc(one.description)}</p></div><div class="box"><h1>${price(one.price)}</h1><p>By <a href="#u${one.owner}">${esc(one.creator)}</a></p><p class="mute">Added ${day(one)}</p><p class="mute">Downloads: ${one.downloads||0}</p><br>${!user?`<p><a href="#account">Log in or sign up</a> to ${one.price>0?'buy':'download'}.</p>`:one.price>0?'<p>Payments are coming soon.</p>':one.file_path?'<button id="dl">Download</button>':'<p>No file yet.</p>'}<p id="msg" role="status"></p></div></div>`;
+      const dl=document.getElementById('dl');if(dl)dl.onclick=async()=>{
+        if(user.id!==one.owner)await db.from('downloads').insert({product_id:one.id});
+        download(one.file_path);
+      };
       await reviews(one,id);
       if(id===run&&user)reportForm(one);
       return;
@@ -199,15 +202,16 @@ async function render(){
       app.innerHTML=`<p><a href="#browse">Browse</a></p><h1>${own.length?esc(own[0].creator):'Creator'}</h1><p class="mute">${own.length} products</p>${own.map(p=>`<a class="row" href="#p${p.id}"><div><span>${price(p.price)}</span><strong>${esc(p.name)}</strong><small>${esc(p.category)}</small></div></a>`).join('')}`;
       return;
     }
-    app.innerHTML=`<h1>Minecraft resources</h1><div class="layout"><nav class="box side" aria-label="Categories">${['',...cats].map(c=>`<button data-c="${c}" aria-pressed="${!c}">${c||'All'}<small class="mute">${data.filter(p=>!c||p.category===c).length}</small></button>`).join('')}</nav><div><div class="bar"><input id="q" placeholder="Search by product or creator" aria-label="Search"><select id="s" aria-label="Sort"><option value="new">Newest</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option><option value="free">Free only</option></select></div><div id="list"></div></div></div>`;
+    app.innerHTML=`<h1>Minecraft resources</h1><div class="layout"><nav class="box side" aria-label="Categories">${['',...cats].map(c=>`<button data-c="${c}" aria-pressed="${!c}">${c||'All'}<small class="mute">${data.filter(p=>!c||p.category===c).length}</small></button>`).join('')}</nav><div><div class="bar"><input id="q" placeholder="Search by product or creator" aria-label="Search"><select id="s" aria-label="Sort"><option value="new">Newest</option><option value="top">Most downloaded</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option><option value="free">Free only</option></select></div><div id="list"></div></div></div>`;
     const q=document.getElementById('q'),sort=document.getElementById('s');
     let cat='';
     const list=()=>{
       const t=q.value.toLowerCase(),v=sort.value;
       const found=data.filter(p=>(!cat||p.category===cat)&&(v!=='free'||p.price==0)&&(p.name+' '+p.description+' '+p.creator).toLowerCase().includes(t));
+      if(v==='top')found.sort((a,b)=>(b.downloads||0)-(a.downloads||0));
       if(v==='low')found.sort((a,b)=>a.price-b.price);
       if(v==='high')found.sort((a,b)=>b.price-a.price);
-      document.getElementById('list').innerHTML=found.map(p=>`<a class="row" href="#p${p.id}">${p.img?`<img class="ico" src="${esc(p.img)}" alt="">`:`<div class="ico" aria-hidden="true">${esc(p.name[0].toUpperCase())}</div>`}<div><span>${price(p.price)}</span><strong>${esc(p.name)}</strong><small>${esc(p.category)} by ${esc(p.creator)}, ${day(p)}</small></div></a>`).join('')||'<p class="row">No products found.</p>';
+      document.getElementById('list').innerHTML=found.map(p=>`<a class="row" href="#p${p.id}">${p.img?`<img class="ico" src="${esc(p.img)}" alt="">`:`<div class="ico" aria-hidden="true">${esc(p.name[0].toUpperCase())}</div>`}<div><span>${price(p.price)}</span><strong>${esc(p.name)}</strong><small>${esc(p.category)} by ${esc(p.creator)}, ${day(p)}, downloads: ${p.downloads||0}</small></div></a>`).join('')||'<p class="row">No products found.</p>';
     };
     app.querySelectorAll('[data-c]').forEach(x=>x.onclick=()=>{
       cat=x.dataset.c;
