@@ -44,7 +44,7 @@ footer{font-size:.85rem;color:var(--mute)}
 </style>
 </head>
 <body>
-<header><b>Lootdock</b><a href="#browse">Browse</a><a href="#sell">Sell</a><a href="#staff" id="staffLink" hidden>Staff review</a><a href="#account" id="acc">Log in</a></header>
+<header><b>Lootdock</b><a href="#browse">Browse</a><a href="#sell">Sell</a><a href="#inbox" id="inboxLink" hidden>Messages</a><a href="#staff" id="staffLink" hidden>Staff review</a><a href="#account" id="acc">Log in</a></header>
 <main id="app">Loading…</main>
 <footer>Early test version: no payments yet. Not affiliated with Mojang or Microsoft. <a href="legal.html">Rules, privacy and imprint</a></footer>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -145,6 +145,39 @@ function updateForm(b){
 
 const saved=()=>{try{return JSON.parse(localStorage.getItem('saved'))||[]}catch(e){return[]}};
 
+async function chat(other,id){
+  if(!user){app.innerHTML='<h1>Messages</h1><p><a href="#account">Log in</a> to send messages.</p>';return}
+  const [m,p,b]=await Promise.all([
+    db.from('messages').select('*').order('id',{ascending:false}).limit(500),
+    db.from('profiles').select('*'),
+    db.from('blocks').select('blocked')]);
+  if(id!==run)return;
+  const err=m.error||p.error||b.error;
+  if(err){app.textContent=err.message;return}
+  const name=u=>esc((p.data.find(x=>x.user_id===u)||{}).username||'User');
+  if(!p.data.some(x=>x.user_id===user.id)){app.innerHTML='<h1>Messages</h1><p>First <a href="#account">choose your username</a>.</p>';return}
+  const peer=x=>x.sender===user.id?x.recipient:x.sender;
+  const blocked=b.data.map(x=>x.blocked);
+  if(!other){
+    const seen=new Set();
+    const last=m.data.filter(x=>!seen.has(peer(x))&&seen.add(peer(x)));
+    app.innerHTML='<h1>Messages</h1>'+(last.map(x=>`<a class="row" href="#m${peer(x)}"><div><strong>${name(peer(x))}</strong><small>${esc(x.body.slice(0,80))}</small></div></a>`).join('')||'<p>No messages yet. Open a product and click “Message creator”.</p>');
+    return;
+  }
+  const is=blocked.includes(other);
+  app.innerHTML=`<p><a href="#inbox">Messages</a></p><h1>${name(other)}</h1><button id="block">${is?'Unblock':'Block'}</button>${m.data.filter(x=>peer(x)===other).reverse().map(x=>`<div class="row"><small>${x.sender===user.id?'You':name(other)}, ${new Date(x.created_at).toLocaleString('en-GB')}</small><p class="desc">${esc(x.body)}</p></div>`).join('')}<br><form id="mf"><textarea name="body" placeholder="Your message" required maxlength="1000"></textarea><button>Send</button> <button type="button" id="again">Refresh</button></form><p id="msg" role="status"></p>`;
+  document.getElementById('again').onclick=render;
+  document.getElementById('block').onclick=async()=>{
+    const {error}=is?await db.from('blocks').delete().eq('blocked',other):await db.from('blocks').insert({blocked:other});
+    if(error)say(error.message);else render();
+  };
+  document.getElementById('mf').onsubmit=async e=>{
+    e.preventDefault();
+    const {error}=await db.from('messages').insert({recipient:other,body:new FormData(e.target).get('body')});
+    if(error)say('Message not sent. The user may be blocked, or you are sending too fast.');else render();
+  };
+}
+
 async function render(){
   const id=++run,h=location.hash.slice(1);
   if(recovery){
@@ -157,7 +190,9 @@ async function render(){
     };
     return;
   }
-  if(h==='account'){
+  if(h==='inbox'||(h[0]==='m'&&h.length===37)){
+    await chat(h.slice(0,1)==='m'?h.slice(1):null,id);
+  }else if(h==='account'){
     if(user){
       app.innerHTML=`<h1>Your account</h1><p>${esc(user.email)}</p><br><button id="out">Log out</button><div id="prof"></div><h1>Your products</h1><div id="mine">Loading…</div>`;
       document.getElementById('out').onclick=()=>db.auth.signOut();
@@ -247,6 +282,10 @@ async function render(){
         label();
       };
       label();app.querySelector('h1').after(fav);
+      if(user&&user.id!==one.owner){
+        const m=document.createElement('a');m.href='#m'+one.owner;m.textContent=' Message creator';
+        fav.after(m);
+      }
       if(one.category==='Services'){
         const n=document.createElement('p');n.className='mute';
         n.textContent='You pay the creator directly. Lootdock offers no buyer protection for services.';
@@ -296,6 +335,7 @@ async function start(session){
   staff=false;
   if(user){const {data}=await db.from('staff').select('user_id').eq('user_id',user.id);staff=!!(data&&data.length)}
   document.getElementById('staffLink').hidden=!staff;
+  document.getElementById('inboxLink').hidden=!user;
   document.getElementById('acc').textContent=user?'Account':'Log in';
   render();
 }
