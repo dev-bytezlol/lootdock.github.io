@@ -56,7 +56,7 @@ const opts=cats.map(c=>`<option>${c}</option>`).join('');
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const price=p=>p>0?'€'+Number(p).toFixed(2):'Free';
 const say=t=>{const m=document.getElementById('msg');if(m)m.textContent=t};
-let user=null,staff=false,run=0;
+let user=null,staff=false,run=0,recovery=false;
 
 async function download(path){
   const {data,error}=await db.storage.from('files').createSignedUrl(path,60,{download:true});
@@ -147,6 +147,16 @@ const saved=()=>{try{return JSON.parse(localStorage.getItem('saved'))||[]}catch(
 
 async function render(){
   const id=++run,h=location.hash.slice(1);
+  if(recovery){
+    app.innerHTML='<h1>Set a new password</h1><form id="np"><input name="password" type="password" placeholder="New password (at least 8 characters)" minlength="8" required autocomplete="new-password"><button>Save password</button></form><p id="msg" role="status"></p>';
+    document.getElementById('np').onsubmit=async e=>{
+      e.preventDefault();
+      const {error}=await db.auth.updateUser({password:new FormData(e.target).get('password')});
+      if(error){say(error.message);return}
+      recovery=false;location.hash='browse';render();
+    };
+    return;
+  }
   if(h==='account'){
     if(user){
       app.innerHTML=`<h1>Your account</h1><p>${esc(user.email)}</p><br><button id="out">Log out</button><div id="prof"></div><h1>Your products</h1><div id="mine">Loading…</div>`;
@@ -157,7 +167,13 @@ async function render(){
       document.getElementById('mine').innerHTML=error?esc(error.message):data.map(p=>`<div class="row"><span>${esc(p.status)}</span><strong>${esc(p.name)}</strong><br>${p.category==='Services'?'':`<button data-up="${p.id}">Upload new version</button>`}</div>`).join('')||'Nothing submitted yet.';
       document.querySelectorAll('[data-up]').forEach(b=>b.onclick=()=>updateForm(b));
     }else{
-      app.innerHTML=`<h1>Log in or sign up</h1><form id="f"><input name="email" type="email" placeholder="Email" required autocomplete="email"><input name="password" type="password" placeholder="Password (at least 8 characters)" minlength="8" required><button value="in">Log in</button> <button value="up">Create account</button></form><p id="msg" role="status"></p>`;
+      app.innerHTML=`<h1>Log in or sign up</h1><form id="f"><input name="email" type="email" placeholder="Email" required autocomplete="email"><input name="password" type="password" placeholder="Password (at least 8 characters)" minlength="8" required><button value="in">Log in</button> <button value="up">Create account</button> <button type="button" id="forgot">Forgot password?</button></form><p id="msg" role="status"></p>`;
+      document.getElementById('forgot').onclick=async()=>{
+        const email=document.querySelector('#f [name=email]').value.trim();
+        if(!email){say('Enter your email first.');return}
+        const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});
+        say(error?error.message:'If an account exists, you will get an email.');
+      };
       document.getElementById('f').onsubmit=async e=>{
         e.preventDefault();
         const c=Object.fromEntries(new FormData(e.target));
@@ -284,7 +300,8 @@ async function start(session){
   render();
 }
 let last;
-db.auth.onAuthStateChange((_,s)=>{
+db.auth.onAuthStateChange((event,s)=>{
+  if(event==='PASSWORD_RECOVERY'){recovery=true;setTimeout(render,0)}
   const uid=s?s.user.id:null;
   if(uid===last)return;
   last=uid;
