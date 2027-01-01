@@ -96,7 +96,9 @@ async function profile(id){
   const {data,error}=await db.from('profiles').select('username').eq('user_id',user.id);
   const el=document.getElementById('prof');
   if(id!==run||!el||error)return;
-  if(data.length){el.innerHTML=`<br><p>Username: <a href="#u${user.id}">${esc(data[0].username)}</a></p>`;return}
+  if(data.length){
+    el.innerHTML=`<br><p>Username: <a href="#u${user.id}">${esc(data[0].username)}</a></p>`;
+    await settings(el,id);return}
   el.innerHTML='<br><form id="uf"><input name="username" placeholder="Choose a username (cannot be changed)" required pattern="[A-Za-z0-9_]{3,20}" title="3 to 20 letters, numbers or _"><button>Save username</button></form><p id="msg" role="status"></p>';
   document.getElementById('uf').onsubmit=async e=>{
     e.preventDefault();
@@ -179,6 +181,61 @@ async function chat(other,id){
   };
 }
 
+const avatar=path=>path?`<img class="ico" alt="" src="${esc(db.storage.from('avatars').getPublicUrl(path).data.publicUrl)}">`:'';
+
+async function creatorHead(uid,id){
+  const {data}=await db.from('profiles').select('*').eq('user_id',uid);
+  const el=document.getElementById('head');
+  if(id!==run||!el||!data||!data.length)return;
+  app.querySelector('h1').textContent=data[0].username;
+  el.innerHTML=avatar(data[0].avatar_path)+`<p class="desc">${esc(data[0].bio||'')}</p>`;
+}
+
+async function settings(el,id){
+  const [me,own]=await Promise.all([
+    db.from('profiles').select('*').eq('user_id',user.id),
+    db.from('products').select('*').eq('owner',user.id)]);
+  if(id!==run||me.error||own.error)return;
+  const ids=own.data.map(p=>p.id);
+  const rv=ids.length?(await db.from('reviews').select('stars').in('product_id',ids)).data||[]:[];
+  if(id!==run)return;
+  const my=me.data[0];
+  const stats=[['Products',ids.length],['Approved',own.data.filter(p=>p.status==='approved').length],['Downloads',own.data.reduce((a,p)=>a+(p.downloads||0),0)],['Rating',rv.length?(rv.reduce((a,x)=>a+x.stars,0)/rv.length).toFixed(1):'–']];
+  el.insertAdjacentHTML('beforeend',`<div class="cards">${stats.map(x=>`<div class="box"><h1>${x[1]}</h1>${x[0]}</div>`).join('')}</div>${avatar(my.avatar_path)}<form id="pf"><textarea name="bio" placeholder="About you (max. 300 characters)" maxlength="300">${esc(my.bio||'')}</textarea><label>Profile picture (max. 1 MB)<input name="pic" type="file" accept="image/png,image/jpeg,image/webp"></label><button>Save profile</button><p id="pn" role="status"></p></form>`);
+  const f=document.getElementById('pf'),note=document.getElementById('pn');
+  f.onsubmit=async e=>{
+    e.preventDefault();
+    const pic=f.pic.files[0],row={bio:f.bio.value};
+    if(pic){
+      if(pic.size>1048576){note.textContent='The picture must be 1 MB or smaller.';return}
+      row.avatar_path=user.id+'/'+Date.now()+'.'+pic.type.split('/')[1];
+      const {error}=await db.storage.from('avatars').upload(row.avatar_path,pic);
+      if(error){note.textContent=error.message;return}
+    }
+    const {error}=await db.from('profiles').update(row).eq('user_id',user.id);
+    if(error)note.textContent=error.message;else render();
+  };
+}
+
+function manage(rows){
+  document.querySelectorAll('[data-rm]').forEach(b=>b.onclick=async()=>{
+    if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Click again to delete for good';return}
+    const {error}=await db.from('products').delete().eq('id',b.dataset.rm);
+    if(error)b.textContent=error.message;else render();
+  });
+  document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{
+    const p=rows.find(x=>x.id==b.dataset.edit),f=document.createElement('form');
+    f.innerHTML=`<br><input name="name" required maxlength="60" value="${esc(p.name)}"><input name="price" type="number" min="0" max="999999" step="0.01" required value="${esc(p.price)}"><textarea name="description" rows="4" required maxlength="1000">${esc(p.description)}</textarea><p>The product is offline until staff approves the change.</p><button>Save changes</button><p role="status"></p>`;
+    b.replaceWith(f);
+    f.onsubmit=async e=>{
+      e.preventDefault();
+      const d=new FormData(f);
+      const {error}=await db.rpc('edit_product',{pid:p.id,new_name:d.get('name'),new_description:d.get('description'),new_price:Number(d.get('price'))});
+      if(error)f.querySelector('[role=status]').textContent=error.message;else render();
+    };
+  });
+}
+
 async function render(){
   const id=++run,h=location.hash.slice(1);
   if(recovery){
@@ -203,8 +260,9 @@ async function render(){
       profile(id);
       const {data,error}=await db.from('products').select('*').eq('owner',user.id).order('id',{ascending:false});
       if(id!==run)return;
-      document.getElementById('mine').innerHTML=error?esc(error.message):data.map(p=>`<div class="row"><span>${esc(p.status)}</span><strong>${esc(p.name)}</strong><br>${p.category==='Services'?'':`<button data-up="${p.id}">Upload new version</button>`}</div>`).join('')||'Nothing submitted yet.';
+      document.getElementById('mine').innerHTML=error?esc(error.message):data.map(p=>`<div class="row"><span>${esc(p.status)}</span><strong>${esc(p.name)}</strong><br>${p.category==='Services'?'':`<button data-up="${p.id}">Upload new version</button>`} <button data-edit="${p.id}">Edit</button> <button data-rm="${p.id}">Delete</button></div>`).join('')||'Nothing submitted yet.';
       document.querySelectorAll('[data-up]').forEach(b=>b.onclick=()=>updateForm(b));
+      manage(data);
     }else{
       app.innerHTML=`<h1>Log in or sign up</h1><form id="f"><input name="email" type="email" placeholder="Email" required autocomplete="email"><input name="password" type="password" placeholder="Password (at least 8 characters)" minlength="8" required><label><input type="checkbox" id="show" style="width:auto"> Show password</label><br><button value="in">Log in</button> <button value="up">Create account</button> <button type="button" id="forgot">Forgot password?</button></form><p id="msg" role="status"></p>`;
       document.getElementById('show').onchange=e=>{document.querySelector('#f [name=password]').type=e.target.checked?'text':'password'};
@@ -322,7 +380,8 @@ async function render(){
     }
     if(h[0]==='u'){
       const own=data.filter(p=>'u'+p.owner===h);
-      app.innerHTML=`<p><a href="#browse">Browse</a></p><h1>${own.length?esc(own[0].creator):'Creator'}</h1><p class="mute">${own.length} products, ${own.reduce((a,p)=>a+(p.downloads||0),0)} downloads</p>${own.map(p=>`<a class="row" href="#p${p.id}"><div><span>${price(p.price)}</span><strong>${esc(p.name)}</strong><small>${esc(p.category)}</small></div></a>`).join('')}`;
+      app.innerHTML=`<p><a href="#browse">Browse</a></p><h1>${own.length?esc(own[0].creator):'Creator'}</h1><div id="head"></div><p class="mute">${own.length} products, ${own.reduce((a,p)=>a+(p.downloads||0),0)} downloads</p>${own.map(p=>`<a class="row" href="#p${p.id}"><div><span>${price(p.price)}</span><strong>${esc(p.name)}</strong><small>${esc(p.category)}</small></div></a>`).join('')}`;
+      await creatorHead(h.slice(1),id);
       return;
     }
     const top=data.filter(p=>p.downloads>0).sort((a,b)=>b.downloads-a.downloads).slice(0,3);
