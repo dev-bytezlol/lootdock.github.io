@@ -33,6 +33,10 @@ a.row{display:flex;gap:14px;align-items:center}a.row:hover{border-color:var(--wa
 .row small,.mute{color:var(--mute);display:block}
 .desc{white-space:pre-wrap}
 img.ico{object-fit:cover}
+.hero{background:#10303a;color:#e4eef1;border-radius:12px;padding:32px 24px;margin-bottom:20px}
+.hero h1{font-size:clamp(1.8rem,6vw,2.6rem);color:#fff;margin:0 0 8px}
+.cta{display:inline-block;margin-top:16px;background:var(--crate);color:#10303a;font-weight:700;padding:10px 20px;border-radius:6px;text-decoration:none}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-bottom:20px}
 .shot{display:block;max-width:100%;border-radius:8px;margin:8px 0}
 #msg{margin-top:12px;font-weight:600}
 footer{font-size:.85rem;color:var(--mute)}
@@ -220,7 +224,8 @@ async function render(){
       app.innerHTML=`<p><a href="#browse">Browse</a></p><h1>${own.length?esc(own[0].creator):'Creator'}</h1><p class="mute">${own.length} products</p>${own.map(p=>`<a class="row" href="#p${p.id}"><div><span>${price(p.price)}</span><strong>${esc(p.name)}</strong><small>${esc(p.category)}</small></div></a>`).join('')}`;
       return;
     }
-    app.innerHTML=`<h1>Minecraft resources</h1><div class="layout"><nav class="box side" aria-label="Categories">${['',...cats].map(c=>`<button data-c="${c}" aria-pressed="${!c}">${c||'All'}<small class="mute">${data.filter(p=>!c||p.category===c).length}</small></button>`).join('')}</nav><div><div class="bar"><input id="q" placeholder="Search by product or creator" aria-label="Search"><select id="s" aria-label="Sort"><option value="new">Newest</option><option value="top">Most downloaded</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option><option value="free">Free only</option></select></div><div id="list"></div></div></div>`;
+    const top=data.filter(p=>p.downloads>0).sort((a,b)=>b.downloads-a.downloads).slice(0,3);
+    app.innerHTML=`<section class="hero"><h1>Buy fair. Sell fair.</h1><p>Plugins, setups and configs for your Minecraft server. Every product is reviewed by staff.</p><a class="cta" href="#sell">Start selling</a></section>${top.length?`<h1>Popular</h1><div class="cards">${top.map(p=>`<a class="row" href="#p${p.id}">${p.img?`<img class="ico" src="${esc(p.img)}" alt="">`:`<div class="ico" aria-hidden="true">${esc(p.name[0].toUpperCase())}</div>`}<div><strong>${esc(p.name)}</strong><small>${price(p.price)}, downloads: ${p.downloads}</small></div></a>`).join('')}</div>`:''}<h1>Minecraft resources</h1><div class="layout"><nav class="box side" aria-label="Categories">${['',...cats].map(c=>`<button data-c="${c}" aria-pressed="${!c}">${c||'All'}<small class="mute">${data.filter(p=>!c||p.category===c).length}</small></button>`).join('')}</nav><div><div class="bar"><input id="q" placeholder="Search by product or creator" aria-label="Search"><select id="s" aria-label="Sort"><option value="new">Newest</option><option value="top">Most downloaded</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option><option value="free">Free only</option></select></div><div id="list"></div></div></div>`;
     const q=document.getElementById('q'),sort=document.getElementById('s');
     let cat='';
     const list=()=>{
