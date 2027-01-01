@@ -45,7 +45,7 @@ footer{font-size:.85rem;color:var(--mute)}
 </style>
 </head>
 <body>
-<header><b>Lootdock</b><a href="#browse">Browse</a><a href="#saved">Saved</a><a href="#sell">Sell</a><a href="#help">Help</a><a href="#inbox" id="inboxLink" hidden>Messages</a><a href="#staff" id="staffLink" hidden>Staff review</a><a href="#account" id="acc">Log in</a></header>
+<header><b>Lootdock</b><a href="#browse">Browse</a><a href="#saved">Saved</a><a href="#sell">Sell</a><a href="#requests">Requests</a><a href="#help">Help</a><a href="#alerts" id="alertLink" hidden>Alerts</a><a href="#inbox" id="inboxLink" hidden>Messages</a><a href="#staff" id="staffLink" hidden>Staff review</a><a href="#account" id="acc">Log in</a></header>
 <main id="app">Loading…</main>
 <footer>Early test version: no payments yet. Not affiliated with Mojang or Microsoft. <a href="legal.html">Rules, privacy and imprint</a></footer>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -189,6 +189,17 @@ async function creatorHead(uid,id){
   if(id!==run||!el||!data||!data.length)return;
   app.querySelector('h1').textContent=data[0].username;
   el.innerHTML=avatar(data[0].avatar_path)+`<p class="desc">${esc(data[0].bio||'')}</p>`;
+  if(!user||user.id===uid)return;
+  const f=await db.from('follows').select('creator').eq('creator',uid);
+  if(id!==run||f.error)return;
+  const on=f.data.length>0,b=document.createElement('button');
+  b.textContent=on?'Unfollow':'Follow';
+  b.onclick=async()=>{
+    const {error}=on?await db.from('follows').delete().eq('creator',uid):await db.from('follows').insert({creator:uid});
+    if(error)b.textContent=error.message;else render();
+  };
+  const m=document.createElement('a');m.href='#m'+uid;m.textContent=' Message';
+  el.append(b,m);
 }
 
 async function settings(el,id){
@@ -257,6 +268,46 @@ async function admin(id){
   });
 }
 
+async function count(){
+  const a=document.getElementById('alertLink');
+  a.hidden=!user;
+  if(!user)return;
+  const {data}=await db.from('notifications').select('id').eq('seen',false);
+  a.textContent=data&&data.length?`Alerts (${data.length})`:'Alerts';
+}
+
+async function alerts(id){
+  if(!user){app.innerHTML='<h1>Alerts</h1><p><a href="#account">Log in</a> to see alerts.</p>';return}
+  const {data,error}=await db.from('notifications').select('*').order('id',{ascending:false}).limit(50);
+  if(id!==run)return;
+  if(error){app.textContent=error.message;return}
+  app.innerHTML='<h1>Alerts</h1>'+(data.map(x=>`<a class="row" href="#${esc(x.link)}"><div>${x.seen?'':'<em class="new">New</em> '}${esc(x.body)}</div></a>`).join('')||'<p>Nothing yet.</p>');
+  await db.from('notifications').update({seen:true}).eq('seen',false);
+  count();
+}
+
+async function requests(id){
+  const [q,p]=await Promise.all([
+    db.from('requests').select('*').order('id',{ascending:false}).limit(100),
+    db.from('profiles').select('user_id,username')]);
+  if(id!==run)return;
+  const err=q.error||p.error;
+  if(err){app.textContent=err.message;return}
+  const name=u=>esc((p.data.find(x=>x.user_id===u)||{}).username||'User');
+  const me=user&&p.data.some(x=>x.user_id===user.id);
+  app.innerHTML=`<h1>Requests</h1><p class="mute">Looking for custom work? Post it here. Payment is arranged directly, without buyer protection.</p>${me?'<br><form id="rq"><input name="title" placeholder="What do you need?" required maxlength="80"><textarea name="body" placeholder="Details" required maxlength="800"></textarea><input name="budget" type="number" min="0" max="999999" step="0.01" placeholder="Budget in €" required><button>Post request</button><p id="msg" role="status"></p></form>':'<p><a href="#account">Log in and choose a username</a> to post.</p>'}${q.data.map(x=>`<div class="row"><span>${price(x.budget)}</span><strong>${esc(x.title)}</strong><small>by <a href="#u${x.owner}">${name(x.owner)}</a></small><p class="desc">${esc(x.body)}</p>${user&&user.id!==x.owner?`<a href="#m${x.owner}">Send offer</a> `:''}${user&&(user.id===x.owner||staff)?`<button data-x="${x.id}">Delete</button>`:''}</div>`).join('')}`;
+  const f=document.getElementById('rq');
+  if(f)f.onsubmit=async e=>{
+    e.preventDefault();
+    const {error}=await db.from('requests').insert(Object.fromEntries(new FormData(f)));
+    if(error)say(error.message);else render();
+  };
+  app.querySelectorAll('[data-x]').forEach(b=>b.onclick=async()=>{
+    const {error}=await db.from('requests').delete().eq('id',b.dataset.x);
+    if(error)b.textContent=error.message;else render();
+  });
+}
+
 async function render(){
   const id=++run,h=location.hash.slice(1);
   if(recovery){
@@ -270,7 +321,12 @@ async function render(){
     return;
   }
   document.title='Lootdock – Minecraft marketplace';
-  if(h==='help'){
+  count();
+  if(h==='requests'){
+    await requests(id);
+  }else if(h==='alerts'){
+    await alerts(id);
+  }else if(h==='help'){
     app.innerHTML='<h1>Help</h1>'+[['Do I need an account?','Not for browsing. You need one to download, sell or send messages.'],['How do I sell?','Create an account, choose a username, then open Sell.'],['Why is my product not visible?','Staff has to approve it first. Check the status under Account.'],['Can I pay here?','Not yet. Payments are still being planned.'],['I found a stolen or harmful product.','Open it and use “Report this product”.']].map(x=>`<details class="row"><summary>${x[0]}</summary><p>${x[1]}</p></details>`).join('');
   }else if(h==='inbox'||(h[0]==='m'&&h.length===37)){
     await chat(h.slice(0,1)==='m'?h.slice(1):null,id);
