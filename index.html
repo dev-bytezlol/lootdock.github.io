@@ -143,6 +143,8 @@ function updateForm(b){
   };
 }
 
+const saved=()=>{try{return JSON.parse(localStorage.getItem('saved'))||[]}catch(e){return[]}};
+
 async function render(){
   const id=++run,h=location.hash.slice(1);
   if(h==='account'){
@@ -221,6 +223,19 @@ async function render(){
     const one=data.find(p=>'p'+p.id===h);
     if(one){
       app.innerHTML=`<p><a href="#browse">Browse</a> / ${esc(one.category)}</p><h1>${esc(one.name)}</h1><div class="layout" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))"><div class="box">${one.img?`<img class="shot" src="${esc(one.img)}" alt="">`:''}<p class="desc">${esc(one.description)}</p></div><div class="box"><h1>${price(one.price)}</h1><p>By <a href="#u${one.owner}">${esc(one.creator)}</a></p><p class="mute">Added ${day(one)}</p>${one.version?`<p class="mute">Version ${esc(one.version)}</p>`:''}${one.changelog?`<p class="desc">${esc(one.changelog)}</p>`:''}<p class="mute">Downloads: ${one.downloads||0}</p><br>${one.category==='Services'?(user?'<p id="contact">Loading contact…</p>':'<p><a href="#account">Log in</a> to contact the creator.</p>'):!user?`<p><a href="#account">Log in or sign up</a> to ${one.price>0?'buy':'download'}.</p>`:one.price>0?'<p>Payments are coming soon.</p>':one.file_path?'<button id="dl">Download</button>':'<p>No file yet.</p>'}<p id="msg" role="status"></p></div></div>`;
+      const fav=document.createElement('button');
+      const label=()=>{fav.textContent=saved().includes(one.id)?'★ Saved':'☆ Save'};
+      fav.onclick=()=>{
+        const a=saved();
+        try{localStorage.setItem('saved',JSON.stringify(a.includes(one.id)?a.filter(x=>x!==one.id):[...a,one.id]))}catch(e){}
+        label();
+      };
+      label();app.querySelector('h1').after(fav);
+      if(one.category==='Services'){
+        const n=document.createElement('p');n.className='mute';
+        n.textContent='You pay the creator directly. Lootdock offers no buyer protection for services.';
+        fav.after(n);
+      }
       const dl=document.getElementById('dl');if(dl)dl.onclick=async()=>{
         if(user.id!==one.owner)await db.from('downloads').insert({product_id:one.id});
         download(one.file_path);
@@ -240,12 +255,12 @@ async function render(){
       return;
     }
     const top=data.filter(p=>p.downloads>0).sort((a,b)=>b.downloads-a.downloads).slice(0,3);
-    app.innerHTML=`<section class="hero"><h1>Buy fair. Sell fair.</h1><p>Plugins, setups and configs for your Minecraft server. Every product is reviewed by staff.</p><a class="cta" href="#sell">Start selling</a></section>${top.length?`<h1>Popular</h1><div class="cards">${top.map(p=>`<a class="row" href="#p${p.id}">${p.img?`<img class="ico" src="${esc(p.img)}" alt="">`:`<div class="ico" aria-hidden="true">${esc(p.name[0].toUpperCase())}</div>`}<div><strong>${esc(p.name)}</strong><small>${price(p.price)}, downloads: ${p.downloads}</small></div></a>`).join('')}</div>`:''}<h1>Minecraft resources</h1><div class="layout"><nav class="box side" aria-label="Categories">${['',...cats].map(c=>`<button data-c="${c}" aria-pressed="${!c}">${c||'All'}<small class="mute">${data.filter(p=>!c||p.category===c).length}</small></button>`).join('')}</nav><div><div class="bar"><input id="q" placeholder="Search by product or creator" aria-label="Search"><select id="s" aria-label="Sort"><option value="new">Newest</option><option value="top">Most downloaded</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option><option value="free">Free only</option></select></div><div id="list"></div></div></div>`;
+    app.innerHTML=`<section class="hero"><h1>Buy fair. Sell fair.</h1><p>Plugins, setups and configs for your Minecraft server. Every product is reviewed by staff.</p><a class="cta" href="#sell">Start selling</a></section>${top.length?`<h1>Popular</h1><div class="cards">${top.map(p=>`<a class="row" href="#p${p.id}">${p.img?`<img class="ico" src="${esc(p.img)}" alt="">`:`<div class="ico" aria-hidden="true">${esc(p.name[0].toUpperCase())}</div>`}<div><strong>${esc(p.name)}</strong><small>${price(p.price)}, downloads: ${p.downloads}</small></div></a>`).join('')}</div>`:''}<h1>Minecraft resources</h1><div class="layout"><nav class="box side" aria-label="Categories">${['',...cats].map(c=>`<button data-c="${c}" aria-pressed="${!c}">${c||'All'}<small class="mute">${data.filter(p=>!c||p.category===c).length}</small></button>`).join('')}</nav><div><div class="bar"><input id="q" placeholder="Search by product or creator" aria-label="Search"><select id="s" aria-label="Sort"><option value="new">Newest</option><option value="top">Most downloaded</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option><option value="free">Free only</option><option value="saved">Saved only</option></select></div><div id="list"></div></div></div>`;
     const q=document.getElementById('q'),sort=document.getElementById('s');
     let cat='';
     const list=()=>{
       const t=q.value.toLowerCase(),v=sort.value;
-      const found=data.filter(p=>(!cat||p.category===cat)&&(v!=='free'||p.price==0)&&(p.name+' '+p.description+' '+p.creator).toLowerCase().includes(t));
+      const found=data.filter(p=>(!cat||p.category===cat)&&(v!=='free'||p.price==0)&&(v!=='saved'||saved().includes(p.id))&&(p.name+' '+p.description+' '+p.creator).toLowerCase().includes(t));
       if(v==='top')found.sort((a,b)=>(b.downloads||0)-(a.downloads||0));
       if(v==='low')found.sort((a,b)=>a.price-b.price);
       if(v==='high')found.sort((a,b)=>b.price-a.price);
