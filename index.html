@@ -9,7 +9,588 @@
 @media (prefers-color-scheme:dark){:root{--bg:#0d1b20;--ink:#e4eef1;--card:#142830;--line:#27434d;--mute:#93acb4;--water:#6cc3da;color-scheme:dark}}
 *{box-sizing:border-box;margin:0}
 body{background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:20px;align-items:center;background:#10303a;padding:14px max(16px,calc(50% - 540px));<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lootdock – Minecraft marketplace</title>
+<style>
+:root{--bg:#f3f6f7;--ink:#14262d;--card:#fff;--line:#d5e0e4;--mute:#5b7078;--water:#1f6f86;--crate:#f2b134;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0d1b20;--ink:#e4eef1;--card:#142830;--line:#27434d;--mute:#93acb4;--water:#6cc3da;color-scheme:dark}}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
 header{display:flex;flex-wrap:wrap;gap:20px;align-items:center;background:#10303a;padding:14px max(16px,calc(50% - 540px));border-bottom:4px solid var(--crate)}
+header b{margin-right:auto;font-size:1.3rem;color:#fff}
+header a{color:#e4eef1;text-decoration:none;font-weight:600}
+main,footer{max-width:1112px;margin:0 auto;padding:16px}
+a{color:var(--water)}
+h1{margin:12px 0;font-size:1.7rem}
+input,select,textarea,button{font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);max-width:100%}
+form{max-width:560px}
+form input,form select,form textarea{width:100%;margin-bottom:12px}
+button{background:var(--crate);border-color:var(--crate);color:#10303a;font-weight:700;cursor:pointer}
+:focus-visible{outline:3px solid var(--water);outline-offset:2px}
+.layout{display:grid;grid-template-columns:200px 1fr;gap:20px;align-items:start}
+.box,.row{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;overflow-wrap:anywhere}
+.side button{display:flex;justify-content:space-between;width:100%;background:none;border:0;color:var(--ink);font-weight:400}
+.side button[aria-pressed=true]{background:var(--bg);font-weight:700}
+.bar{display:flex;gap:8px;flex-wrap:wrap}.bar input{flex:1}
+.row{display:block;margin-top:10px;color:inherit;text-decoration:none}
+a.row{display:flex;gap:14px;align-items:center}a.row:hover{border-color:var(--water)}
+.row>div:not(.ico){flex:1;min-width:0}
+.ico{flex:none;width:56px;height:56px;border-radius:8px;background:var(--water);color:var(--card);display:grid;place-items:center;font-size:1.5rem;font-weight:800}
+.row span{float:right;font-weight:700;margin-left:8px}
+.row small,.mute{color:var(--mute);display:block}
+.desc{white-space:pre-wrap}
+.new{font:700 .75rem system-ui;background:var(--crate);color:#10303a;border-radius:4px;padding:1px 6px}
+img.ico{object-fit:cover}
+.hero{background:#10303a;color:#e4eef1;border-radius:12px;padding:32px 24px;margin-bottom:20px}
+.hero h1{font-size:clamp(1.8rem,6vw,2.6rem);color:#fff;margin:0 0 8px}
+.cta{display:inline-block;margin-top:16px;background:var(--crate);color:#10303a;font-weight:700;padding:10px 20px;border-radius:6px;text-decoration:none}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-bottom:20px}
+.shot{display:block;max-width:100%;border-radius:8px;margin:8px 0}
+#msg{margin-top:12px;font-weight:600}
+footer{font-size:.85rem;color:var(--mute)}
+@media (max-width:700px){.layout{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><b>Lootdock</b><a href="#browse">Browse</a><a href="#saved">Saved</a><a href="#sell">Sell</a><a href="#requests">Requests</a><a href="#help">Help</a><a href="#alerts" id="alertLink" hidden>Alerts</a><a href="#inbox" id="inboxLink" hidden>Messages</a><a href="#staff" id="staffLink" hidden>Staff review</a><a href="#account" id="acc">Log in</a></header>
+<main id="app">Loading…</main>
+<footer>Early test version: no payments yet. Not affiliated with Mojang or Microsoft. <a href="legal.html">Rules, privacy and imprint</a></footer>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const db=supabase.createClient('https://urtgrorwlpiapntmmlkt.supabase.co','sb_publishable_7XUSgcljkwmn1pS6UidHtQ_tkjfXevv');
+const app=document.getElementById('app');
+const cats=['Plugins','Setups','Configs','Services'];
+const opts=cats.map(c=>`<option>${c}</option>`).join('');
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const price=p=>p>0?'€'+Number(p).toFixed(2):'Free';
+const say=t=>{const m=document.getElementById('msg');if(m)m.textContent=t};
+let user=null,staff=false,run=0,recovery=false;
+
+async function download(path){
+  const {data,error}=await db.storage.from('files').createSignedUrl(path,60,{download:true});
+  if(error)say(error.message);else location.href=data.signedUrl;
+}
+
+async function pics(rows){
+  const paths=rows.map(p=>p.image_path).filter(Boolean);
+  if(!paths.length)return;
+  const {data}=await db.storage.from('images').createSignedUrls(paths,3600);
+  rows.forEach(p=>{const x=(data||[]).find(d=>d.path===p.image_path);if(x&&x.signedUrl)p.img=x.signedUrl});
+}
+
+async function reviews(p,id){
+  const {data,error}=await db.from('reviews').select('*').eq('product_id',p.id).order('id',{ascending:false});
+  if(id!==run||error)return;
+  const avg=data.length?(data.reduce((a,x)=>a+x.stars,0)/data.length).toFixed(1)+' / 5 ('+data.length+')':'No reviews yet';
+  let bought=false;
+  if(user&&p.price>0){
+    const x=await db.from('purchases').select('order_id').eq('product_id',p.id).eq('buyer',user.id).limit(1);
+    bought=!!(x.data&&x.data.length);
+    if(id!==run)return;
+  }
+  const can=user&&(p.price==0||bought)&&p.owner!==user.id&&!data.some(x=>x.user_id===user.id);
+  const box=document.createElement('section');
+  box.innerHTML=`<h1>Reviews</h1><p>${avg}</p>${data.map(x=>`<div class="row"><strong aria-label="${x.stars} of 5 stars">${'★'.repeat(x.stars)}${'☆'.repeat(5-x.stars)}</strong><p class="desc">${esc(x.body)}</p>${staff?`<button data-del="${x.id}">Delete</button>`:''}</div>`).join('')}${can?'<br><form id="rf"><select name="stars" aria-label="Stars"><option>5</option><option>4</option><option>3</option><option>2</option><option>1</option></select><textarea name="body" placeholder="Your review" required maxlength="500"></textarea><button>Post review</button></form>':''}<p id="rmsg" role="status"></p>`;
+  app.append(box);
+  const fail=e=>{box.querySelector('#rmsg').textContent=e.message};
+  const f=box.querySelector('form');
+  if(f)f.onsubmit=async e=>{
+    e.preventDefault();
+    const {error}=await db.from('reviews').insert({...Object.fromEntries(new FormData(f)),product_id:p.id});
+    if(error)fail(error);else render();
+  };
+  box.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{
+    const {error}=await db.from('reviews').delete().eq('id',b.dataset.del);
+    if(error)fail(error);else render();
+  });
+}
+
+async function profile(id){
+  const {data,error}=await db.from('profiles').select('username').eq('user_id',user.id);
+  const el=document.getElementById('prof');
+  if(id!==run||!el||error)return;
+  if(data.length){
+    el.innerHTML=`<br><p>Username: <a href="#u${user.id}">${esc(data[0].username)}</a></p>`;
+    await settings(el,id);return}
+  el.innerHTML='<br><form id="uf"><input name="username" placeholder="Choose a username (cannot be changed)" required pattern="[A-Za-z0-9_]{3,20}" title="3 to 20 letters, numbers or _"><button>Save username</button></form><p id="msg" role="status"></p>';
+  document.getElementById('uf').onsubmit=async e=>{
+    e.preventDefault();
+    const {error}=await db.from('profiles').insert(Object.fromEntries(new FormData(e.target)));
+    if(error)say(error.code==='23505'?'That username is taken.':error.message);else render();
+  };
+}
+
+function reportForm(p){
+  const el=document.createElement('details');
+  el.innerHTML='<summary>Report this product</summary><form><textarea name="reason" placeholder="What is wrong?" required maxlength="500"></textarea><button>Send report</button></form><p role="status"></p>';
+  app.append(el);
+  el.querySelector('form').onsubmit=async e=>{
+    e.preventDefault();
+    const {error}=await db.from('reports').insert({...Object.fromEntries(new FormData(e.target)),product_id:p.id});
+    el.querySelector('p').textContent=!error?'Thanks, staff will check it.':error.code==='23505'?'You already reported this product.':error.message;
+  };
+}
+
+async function reports(id){
+  const {data,error}=await db.from('reports').select('*, products(name,status)').order('id');
+  if(id!==run)return;
+  const box=document.createElement('section');
+  box.innerHTML='<h1>Reports</h1>'+(error?esc(error.message):data.map(x=>`<div class="row"><a href="#p${x.product_id}">${esc(x.products?x.products.name:'Removed product')}</a><p class="desc">${esc(x.reason)}</p><button data-remove="${x.product_id}">Remove product</button> <button data-close="${x.id}">Dismiss report</button></div>`).join('')||'<p>No reports.</p>');
+  app.append(box);
+  const done=({error})=>{if(error)say(error.message);else render()};
+  box.querySelectorAll('[data-remove]').forEach(b=>b.onclick=async()=>done(await db.from('products').update({status:'rejected',reject_reason:'Removed after a report.'}).eq('id',b.dataset.remove)));
+  box.querySelectorAll('[data-close]').forEach(b=>b.onclick=async()=>done(await db.from('reports').delete().eq('id',b.dataset.close)));
+}
+
+function updateForm(b){
+  const f=document.createElement('form');
+  f.innerHTML='<br><input name="version" placeholder="New version, e.g. 1.1" required maxlength="20"><textarea name="changelog" placeholder="What changed?" required maxlength="500"></textarea><input name="file" type="file" accept=".jar,.zip,.yml" required><p>The product is offline until staff approves the update.</p><button>Send update</button><p role="status"></p>';
+  b.replaceWith(f);
+  f.onsubmit=async e=>{
+    e.preventDefault();
+    const d=new FormData(f),file=d.get('file'),note=f.querySelector('[role=status]'),btn=f.querySelector('button');
+    if(!/\.(jar|zip|yml)$/i.test(file.name)||file.size>20971520){note.textContent='Use a .jar, .zip or .yml file up to 20 MB.';return}
+    btn.disabled=true;note.textContent='Uploading…';
+    const path=user.id+'/'+Date.now()+'-'+file.name.replace(/[^a-z0-9._-]/gi,'_');
+    let {error}=await db.storage.from('files').upload(path,file);
+    if(!error)({error}=await db.rpc('submit_update',{pid:Number(b.dataset.up),new_version:d.get('version'),new_changelog:d.get('changelog'),new_file:path}));
+    btn.disabled=false;
+    if(error)note.textContent=error.message;else render();
+  };
+}
+
+const saved=()=>{try{return JSON.parse(localStorage.getItem('saved'))||[]}catch(e){return[]}};
+
+async function chat(other,id){
+  if(!user){app.innerHTML='<h1>Messages</h1><p><a href="#account">Log in</a> to send messages.</p>';return}
+  const [m,p,b]=await Promise.all([
+    db.from('messages').select('*').order('id',{ascending:false}).limit(500),
+    db.from('profiles').select('*'),
+    db.from('blocks').select('blocked')]);
+  if(id!==run)return;
+  const err=m.error||p.error||b.error;
+  if(err){app.textContent=err.message;return}
+  const name=u=>esc((p.data.find(x=>x.user_id===u)||{}).username||'User');
+  if(!p.data.some(x=>x.user_id===user.id)){app.innerHTML='<h1>Messages</h1><p>First <a href="#account">choose your username</a>.</p>';return}
+  const peer=x=>x.sender===user.id?x.recipient:x.sender;
+  const blocked=b.data.map(x=>x.blocked);
+  if(!other){
+    const seen=new Set();
+    const last=m.data.filter(x=>!seen.has(peer(x))&&seen.add(peer(x)));
+    app.innerHTML='<h1>Messages</h1>'+(last.map(x=>`<a class="row" href="#m${peer(x)}"><div><strong>${name(peer(x))}</strong><small>${esc(x.body.slice(0,80))}</small></div></a>`).join('')||'<p>No messages yet. Open a product and click “Message creator”.</p>');
+    return;
+  }
+  const is=blocked.includes(other);
+  app.innerHTML=`<p><a href="#inbox">Messages</a></p><h1>${name(other)}</h1><button id="block">${is?'Unblock':'Block'}</button>${m.data.filter(x=>peer(x)===other).reverse().map(x=>`<div class="row"><small>${x.sender===user.id?'You':name(other)}, ${new Date(x.created_at).toLocaleString('en-GB')}</small><p class="desc">${esc(x.body)}</p></div>`).join('')}<br><form id="mf"><textarea name="body" placeholder="Your message" required maxlength="1000"></textarea><button>Send</button> <button type="button" id="again">Refresh</button></form><p id="msg" role="status"></p>`;
+  document.getElementById('again').onclick=render;
+  document.getElementById('block').onclick=async()=>{
+    const {error}=is?await db.from('blocks').delete().eq('blocked',other):await db.from('blocks').insert({blocked:other});
+    if(error)say(error.message);else render();
+  };
+  document.getElementById('mf').onsubmit=async e=>{
+    e.preventDefault();
+    const {error}=await db.from('messages').insert({recipient:other,body:new FormData(e.target).get('body')});
+    if(error)say('Message not sent. The user may be blocked, or you are sending too fast.');else render();
+  };
+}
+
+const avatar=path=>path?`<img class="ico" alt="" src="${esc(db.storage.from('avatars').getPublicUrl(path).data.publicUrl)}">`:'';
+
+async function creatorHead(uid,id){
+  const {data}=await db.from('profiles').select('*').eq('user_id',uid);
+  const el=document.getElementById('head');
+  if(id!==run||!el||!data||!data.length)return;
+  app.querySelector('h1').textContent=data[0].username;
+  el.innerHTML=avatar(data[0].avatar_path)+`<p class="desc">${esc(data[0].bio||'')}</p>`;
+  if(!user||user.id===uid)return;
+  const f=await db.from('follows').select('creator').eq('creator',uid);
+  if(id!==run||f.error)return;
+  const on=f.data.length>0,b=document.createElement('button');
+  b.textContent=on?'Unfollow':'Follow';
+  b.onclick=async()=>{
+    const {error}=on?await db.from('follows').delete().eq('creator',uid):await db.from('follows').insert({creator:uid});
+    if(error)b.textContent=error.message;else render();
+  };
+  const m=document.createElement('a');m.href='#m'+uid;m.textContent=' Message';
+  el.append(b,m);
+}
+
+async function settings(el,id){
+  const [me,own]=await Promise.all([
+    db.from('profiles').select('*').eq('user_id',user.id),
+    db.from('products').select('*').eq('owner',user.id)]);
+  if(id!==run||me.error||own.error)return;
+  const ids=own.data.map(p=>p.id);
+  const rv=ids.length?(await db.from('reviews').select('stars').in('product_id',ids)).data||[]:[];
+  if(id!==run)return;
+  const my=me.data[0];
+  const stats=[['Products',ids.length],['Approved',own.data.filter(p=>p.status==='approved').length],['Downloads',own.data.reduce((a,p)=>a+(p.downloads||0),0)],['Rating',rv.length?(rv.reduce((a,x)=>a+x.stars,0)/rv.length).toFixed(1):'–']];
+  payoutForm(el,id);
+  el.insertAdjacentHTML('beforeend',`<div class="cards">${stats.map(x=>`<div class="box"><h1>${x[1]}</h1>${x[0]}</div>`).join('')}</div>${avatar(my.avatar_path)}<form id="pf"><textarea name="bio" placeholder="About you (max. 300 characters)" maxlength="300">${esc(my.bio||'')}</textarea><label>Profile picture (max. 1 MB)<input name="pic" type="file" accept="image/png,image/jpeg,image/webp"></label><button>Save profile</button><p id="pn" role="status"></p></form>`);
+  const f=document.getElementById('pf'),note=document.getElementById('pn');
+  f.onsubmit=async e=>{
+    e.preventDefault();
+    const pic=f.pic.files[0],row={bio:f.bio.value};
+    if(pic){
+      if(pic.size>1048576){note.textContent='The picture must be 1 MB or smaller.';return}
+      row.avatar_path=user.id+'/'+Date.now()+'.'+pic.type.split('/')[1];
+      const {error}=await db.storage.from('avatars').upload(row.avatar_path,pic);
+      if(error){note.textContent=error.message;return}
+    }
+    const {error}=await db.from('profiles').update(row).eq('user_id',user.id);
+    if(error)note.textContent=error.message;else render();
+  };
+}
+
+function manage(rows){
+  document.querySelectorAll('[data-rm]').forEach(b=>b.onclick=async()=>{
+    if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Click again to delete for good';return}
+    const {error}=await db.from('products').delete().eq('id',b.dataset.rm);
+    if(error)b.textContent=error.message;else render();
+  });
+  document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{
+    const p=rows.find(x=>x.id==b.dataset.edit),f=document.createElement('form');
+    f.innerHTML=`<br><input name="name" required maxlength="60" value="${esc(p.name)}"><input name="price" type="number" min="0" max="999999" step="0.01" required value="${esc(p.price)}"><textarea name="description" rows="4" required maxlength="1000">${esc(p.description)}</textarea><p>The product is offline until staff approves the change.</p><button>Save changes</button><p role="status"></p>`;
+    b.replaceWith(f);
+    f.onsubmit=async e=>{
+      e.preventDefault();
+      const d=new FormData(f);
+      const {error}=await db.rpc('edit_product',{pid:p.id,new_name:d.get('name'),new_description:d.get('description'),new_price:Number(d.get('price'))});
+      if(error)f.querySelector('[role=status]').textContent=error.message;else render();
+    };
+  });
+}
+
+async function admin(id){
+  const [p,u,b]=await Promise.all([
+    db.from('products').select('status'),
+    db.from('profiles').select('*').order('username'),
+    db.from('bans').select('user_id')]);
+  const err=p.error||u.error||b.error;
+  if(id!==run||err)return;
+  const banned=b.data.map(x=>x.user_id);
+  const stats=[...['pending','approved','rejected'].map(k=>[k,p.data.filter(x=>x.status===k).length]),['users',u.data.length]];
+  const box=document.createElement('section');
+  box.innerHTML=`<h1>Overview</h1><div class="cards">${stats.map(x=>`<div class="box"><h1>${x[1]}</h1>${x[0]}</div>`).join('')}</div><h1>Users</h1>${u.data.filter(x=>x.user_id!==user.id).map(x=>`<div class="row"><a href="#u${x.user_id}">${esc(x.username)}</a> <button data-ban="${x.user_id}">${banned.includes(x.user_id)?'Unblock':'Block'}</button></div>`).join('')}`;
+  app.append(box);
+  box.querySelectorAll('[data-ban]').forEach(btn=>btn.onclick=async()=>{
+    const uid=btn.dataset.ban,is=banned.includes(uid);
+    if(!is&&!btn.dataset.sure){btn.dataset.sure=1;btn.textContent='Click again: block and hide products';return}
+    let {error}=is?await db.from('bans').delete().eq('user_id',uid):await db.from('bans').insert({user_id:uid});
+    if(!error&&!is)({error}=await db.from('products').update({status:'rejected',reject_reason:'Account blocked.'}).eq('owner',uid));
+    if(error)say(error.message);else render();
+  });
+}
+
+async function count(){
+  const a=document.getElementById('alertLink');
+  a.hidden=!user;
+  if(!user)return;
+  const {data}=await db.from('notifications').select('id').eq('seen',false);
+  a.textContent=data&&data.length?`Alerts (${data.length})`:'Alerts';
+}
+
+async function alerts(id){
+  if(!user){app.innerHTML='<h1>Alerts</h1><p><a href="#account">Log in</a> to see alerts.</p>';return}
+  const {data,error}=await db.from('notifications').select('*').order('id',{ascending:false}).limit(50);
+  if(id!==run)return;
+  if(error){app.textContent=error.message;return}
+  app.innerHTML='<h1>Alerts</h1>'+(data.map(x=>`<a class="row" href="#${esc(x.link)}"><div>${x.seen?'':'<em class="new">New</em> '}${esc(x.body)}</div></a>`).join('')||'<p>Nothing yet.</p>');
+  await db.from('notifications').update({seen:true}).eq('seen',false);
+  count();
+}
+
+async function requests(id){
+  const [q,p]=await Promise.all([
+    db.from('requests').select('*').order('id',{ascending:false}).limit(100),
+    db.from('profiles').select('user_id,username')]);
+  if(id!==run)return;
+  const err=q.error||p.error;
+  if(err){app.textContent=err.message;return}
+  const name=u=>esc((p.data.find(x=>x.user_id===u)||{}).username||'User');
+  const me=user&&p.data.some(x=>x.user_id===user.id);
+  app.innerHTML=`<h1>Requests</h1><p class="mute">Looking for custom work? Post it here. Payment is arranged directly, without buyer protection.</p>${me?'<br><form id="rq"><input name="title" placeholder="What do you need?" required maxlength="80"><textarea name="body" placeholder="Details" required maxlength="800"></textarea><input name="budget" type="number" min="0" max="999999" step="0.01" placeholder="Budget in €" required><button>Post request</button><p id="msg" role="status"></p></form>':'<p><a href="#account">Log in and choose a username</a> to post.</p>'}${q.data.map(x=>`<div class="row"><span>${price(x.budget)}</span><strong>${esc(x.title)}</strong><small>by <a href="#u${x.owner}">${name(x.owner)}</a></small><p class="desc">${esc(x.body)}</p>${user&&user.id!==x.owner?`<a href="#m${x.owner}">Send offer</a> `:''}${user&&(user.id===x.owner||staff)?`<button data-x="${x.id}">Delete</button>`:''}</div>`).join('')}`;
+  const f=document.getElementById('rq');
+  if(f)f.onsubmit=async e=>{
+    e.preventDefault();
+    const {error}=await db.from('requests').insert(Object.fromEntries(new FormData(f)));
+    if(error)say(error.message);else render();
+  };
+  app.querySelectorAll('[data-x]').forEach(b=>b.onclick=async()=>{
+    const {error}=await db.from('requests').delete().eq('id',b.dataset.x);
+    if(error)b.textContent=error.message;else render();
+  });
+}
+
+async function pp(body){
+  const {data,error}=await db.functions.invoke('paypal',{body});
+  return error?{error:error.message}:data;
+}
+
+async function payBox(p,id){
+  const {data}=await db.from('purchases').select('order_id').eq('product_id',p.id).eq('buyer',user.id).limit(1);
+  const el=document.getElementById('pay');
+  if(id!==run||!el)return;
+  const own=user.id===p.owner,bought=data&&data.length;
+  el.innerHTML=`<button>${own||bought?'Download':'Pay with PayPal (test)'}</button>${own||bought?'':'<p class="mute">Other payment methods: message the creator.</p>'}<p role="status"></p>`;
+  const b=el.querySelector('button');
+  b.onclick=async()=>{
+    if(own){download(p.file_path);return}
+    b.disabled=true;
+    const res=await pp(bought?{action:'download',productId:p.id}:{action:'create',productId:p.id,site:location.origin+location.pathname});
+    b.disabled=false;
+    if(res.url)location.href=res.url;else el.querySelector('[role=status]').textContent=res.error;
+  };
+}
+
+async function payoutForm(el,id){
+  const {data,error}=await db.from('paypal_accounts').select('email').eq('user_id',user.id);
+  if(id!==run||error)return;
+  const f=document.createElement('form');
+  f.innerHTML=`<br><label>PayPal business email for your sales<input name="email" type="email" required value="${esc(data[0]?data[0].email:'')}"></label><button>Save PayPal</button><p role="status"></p>`;
+  el.append(f);
+  f.onsubmit=async e=>{
+    e.preventDefault();
+    const {error}=await db.from('paypal_accounts').upsert({user_id:user.id,email:f.email.value.trim()});
+    f.querySelector('[role=status]').textContent=error?error.message:'Saved.';
+  };
+}
+
+let returned=false;
+async function finishPayment(){
+  const q=new URLSearchParams(location.search),token=q.get('token');
+  if(returned||!token||!user)return;
+  returned=true;
+  if(q.get('cancelled')){history.replaceState(null,'',location.pathname+location.hash);return}
+  app.textContent='Checking your payment…';
+  const res=await pp({action:'capture',orderId:token});
+  if(res.error){alert('Payment: '+res.error+' Reload the page to try again.');return}
+  history.replaceState(null,'',location.pathname+'#p'+res.productId);
+}
+
+async function orders(id){
+  const {data,error}=await db.from('purchases').select('*, products(name,owner)').order('created_at',{ascending:false});
+  const el=document.getElementById('orders');
+  if(id!==run||!el||error)return;
+  const row=x=>`<div class="row"><span>€${Number(x.amount).toFixed(2)}</span><a href="#p${x.product_id}">${esc(x.products?x.products.name:'Product in review')}</a><small>${new Date(x.created_at).toLocaleDateString('en-GB')}, order ${esc(x.order_id)}</small></div>`;
+  const mine=data.filter(x=>x.buyer===user.id),sold=data.filter(x=>x.buyer!==user.id);
+  el.innerHTML=`<h1>Your purchases</h1>${mine.map(row).join('')||'<p>No purchases yet.</p>'}<h1>Your sales</h1><p>${sold.length} sales, €${sold.reduce((a,x)=>a+Number(x.amount),0).toFixed(2)} before PayPal fees</p>${sold.map(row).join('')}`;
+}
+
+async function render(){
+  const id=++run,h=location.hash.slice(1);
+  if(recovery){
+    app.innerHTML='<h1>Set a new password</h1><form id="np"><input name="password" type="password" placeholder="New password (at least 8 characters)" minlength="8" required autocomplete="new-password"><button>Save password</button></form><p id="msg" role="status"></p>';
+    document.getElementById('np').onsubmit=async e=>{
+      e.preventDefault();
+      const {error}=await db.auth.updateUser({password:new FormData(e.target).get('password')});
+      if(error){say(error.message);return}
+      recovery=false;location.hash='browse';render();
+    };
+    return;
+  }
+  document.title='Lootdock – Minecraft marketplace';
+  count();
+  if(h==='requests'){
+    await requests(id);
+  }else if(h==='alerts'){
+    await alerts(id);
+  }else if(h==='help'){
+    app.innerHTML='<h1>Help</h1>'+[['Do I need an account?','Not for browsing. You need one to download, sell or send messages.'],['How do I sell?','Create an account, choose a username, then open Sell.'],['Why is my product not visible?','Staff has to approve it first. Check the status under Account.'],['Can I pay here?','Not yet. Payments are still being planned.'],['I found a stolen or harmful product.','Open it and use “Report this product”.']].map(x=>`<details class="row"><summary>${x[0]}</summary><p>${x[1]}</p></details>`).join('');
+  }else if(h==='inbox'||(h[0]==='m'&&h.length===37)){
+    await chat(h.slice(0,1)==='m'?h.slice(1):null,id);
+  }else if(h==='account'){
+    if(user){
+      app.innerHTML=`<h1>Your account</h1><p>${esc(user.email)}</p><br><button id="out">Log out</button><div id="prof"></div><div id="orders"></div><h1>Your products</h1><div id="mine">Loading…</div>`;
+      document.getElementById('out').onclick=()=>db.auth.signOut();
+      profile(id);
+      orders(id);
+      const {data,error}=await db.from('products').select('*').eq('owner',user.id).order('id',{ascending:false});
+      if(id!==run)return;
+      document.getElementById('mine').innerHTML=error?esc(error.message):data.map(p=>`<div class="row"><span>${esc(p.status)}</span><strong>${esc(p.name)}</strong><br>${p.status==='rejected'&&p.reject_reason?`<p>Reason: ${esc(p.reject_reason)}</p>`:''}${p.category==='Services'?'':`<button data-up="${p.id}">Upload new version</button>`} <button data-edit="${p.id}">Edit</button> <button data-rm="${p.id}">Delete</button></div>`).join('')||'Nothing submitted yet.';
+      document.querySelectorAll('[data-up]').forEach(b=>b.onclick=()=>updateForm(b));
+      manage(data);
+    }else{
+      app.innerHTML=`<h1>Log in or sign up</h1><form id="f"><input name="email" type="email" placeholder="Email" required autocomplete="email"><input name="password" type="password" placeholder="Password (at least 8 characters)" minlength="8" required><label><input type="checkbox" id="show" style="width:auto"> Show password</label><br><button value="in">Log in</button> <button value="up">Create account</button> <button type="button" id="forgot">Forgot password?</button></form><p id="msg" role="status"></p>`;
+      document.getElementById('show').onchange=e=>{document.querySelector('#f [name=password]').type=e.target.checked?'text':'password'};
+      document.getElementById('forgot').onclick=async()=>{
+        const email=document.querySelector('#f [name=email]').value.trim();
+        if(!email){say('Enter your email first.');return}
+        const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});
+        say(error?error.message:'If an account exists, you will get an email.');
+      };
+      document.getElementById('f').onsubmit=async e=>{
+        e.preventDefault();
+        const c=Object.fromEntries(new FormData(e.target));
+        const up=e.submitter&&e.submitter.value==='up';
+        const {data,error}=up?await db.auth.signUp({...c,options:{emailRedirectTo:location.origin+location.pathname}}):await db.auth.signInWithPassword(c);
+        if(error)say(error.message);
+        else if(up&&!data.session)say('Check your email to confirm your account.');
+        else location.hash='browse';
+      };
+    }
+  }else if(h==='sell'){
+    if(!user){app.innerHTML='<h1>Publish a product</h1><p><a href="#account">Log in</a> to sell. No application needed.</p>';return}
+    const {data:me}=await db.from('profiles').select('username').eq('user_id',user.id);
+    if(id!==run)return;
+    if(!me||!me.length){app.innerHTML='<h1>Publish a product</h1><p>First <a href="#account">choose your username</a>.</p>';return}
+    app.innerHTML=`<h1>Publish a product</h1><form id="f"><input name="name" placeholder="Product name" required maxlength="60"><select name="category">${opts}</select><input name="price" type="number" min="0" max="999999" step="0.01" placeholder="Price in € (0 = free)" required><textarea name="description" rows="4" placeholder="Description" required maxlength="1000"></textarea><label>Product file (.jar, .zip or .yml, max. 20 MB)<input name="file" type="file" accept=".jar,.zip,.yml" required></label><input name="contact" placeholder="Your Discord username (services only)" maxlength="60" hidden><label>Product image (optional, PNG, JPG or WebP, max. 2 MB)<input name="image" type="file" accept="image/png,image/jpeg,image/webp"></label><button>Send for review</button></form><p id="msg" role="status"></p>`;
+    const f=document.getElementById('f');
+    f.category.onchange=()=>{
+      const v=f.category.value==='Services';
+      f.file.parentElement.hidden=v;f.file.required=!v;
+      f.contact.hidden=!v;f.contact.required=v;
+    };
+    f.onsubmit=async e=>{
+      e.preventDefault();
+      const row=Object.fromEntries(new FormData(f)),file=row.file,btn=f.querySelector('button');
+      delete row.file;
+      const svc=row.category==='Services',contact=row.contact;delete row.contact;
+      const img=row.image;delete row.image;
+      if(img.size&&(!['image/png','image/jpeg','image/webp'].includes(img.type)||img.size>2097152)){say('Image must be PNG, JPG or WebP up to 2 MB.');return}
+      if(!svc&&(!/\.(jar|zip|yml)$/i.test(file.name)||file.size>20971520)){say('Use a .jar, .zip or .yml file up to 20 MB.');return}
+      btn.disabled=true;say('Uploading…');
+      let error,saved;
+      if(!svc){
+        row.file_path=user.id+'/'+Date.now()+'-'+file.name.replace(/[^a-z0-9._-]/gi,'_');
+        ({error}=await db.storage.from('files').upload(row.file_path,file));
+      }
+      if(!error&&img.size){
+        row.image_path=user.id+'/'+Date.now()+'.'+img.type.split('/')[1];
+        ({error}=await db.storage.from('images').upload(row.image_path,img));
+      }
+      if(!error)({data:saved,error}=await db.from('products').insert(row).select('id').single());
+      if(!error&&svc)({error}=await db.from('contacts').insert({product_id:saved.id,discord:contact}));
+      btn.disabled=false;
+      if(error)say(error.message);else{f.reset();say('Sent for review.')}
+    };
+  }else if(h==='staff'&&staff){
+    const {data,error}=await db.from('products').select('*').eq('status','pending').order('id');
+    if(data)await pics(data);
+    if(id!==run)return;
+    app.innerHTML='<h1>Waiting for review</h1><p id="msg" role="status"></p>'+(error?esc(error.message):data.map(p=>`<div class="row"><strong>${esc(p.name)}</strong> (${esc(p.category)}, ${price(p.price)}) by ${esc(p.creator)}${p.img?`<img class="shot" src="${esc(p.img)}" alt="">`:''}<p>${esc(p.description)}</p>${p.changelog?`<p class="desc">Update ${esc(p.version)}: ${esc(p.changelog)}</p>`:''}${p.file_path?`<button data-file="${esc(p.file_path)}">Download file</button> `:'<p>No file.</p>'}<input data-why="${p.id}" placeholder="Reason if rejected" maxlength="300"> <button data-id="${p.id}" data-s="approved">Approve</button> <button data-id="${p.id}" data-s="rejected">Reject</button></div>`).join('')||'<p>No products waiting.</p>');
+    app.querySelectorAll('button[data-file]').forEach(b=>b.onclick=()=>download(b.dataset.file));
+    app.querySelectorAll('button[data-id]').forEach(b=>b.onclick=async()=>{
+      const why=app.querySelector(`[data-why="${b.dataset.id}"]`).value.trim();
+      if(b.dataset.s==='rejected'&&!why){say('Enter a reason first.');return}
+      const {error}=await db.from('products').update({status:b.dataset.s,reject_reason:b.dataset.s==='rejected'?why:null}).eq('id',b.dataset.id);
+      if(error)say(error.message);else render();
+    });
+    await reports(id);
+    await admin(id);
+  }else{
+    const {data,error}=await db.from('products').select('*').eq('status','approved').order('id',{ascending:false});
+    if(id!==run)return;
+    if(error){app.textContent='Could not load products: '+error.message;return}
+    await pics(data);if(id!==run)return;
+    const day=p=>new Date(p.created_at).toLocaleDateString('en-GB');
+    const one=data.find(p=>'p'+p.id===h);
+    if(one){
+      app.innerHTML=`<p><a href="#browse">Browse</a> / ${esc(one.category)}</p><h1>${esc(one.name)}</h1><div class="layout" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))"><div class="box">${one.img?`<img class="shot" src="${esc(one.img)}" alt="">`:''}<p class="desc">${esc(one.description)}</p></div><div class="box"><h1>${price(one.price)}</h1><p>By <a href="#u${one.owner}">${esc(one.creator)}</a></p><p class="mute">Added ${day(one)}</p>${one.version?`<p class="mute">Version ${esc(one.version)}</p>`:''}${one.changelog?`<p class="desc">${esc(one.changelog)}</p>`:''}<p class="mute">Downloads: ${one.downloads||0}</p><br>${one.category==='Services'?(user?'<p id="contact">Loading contact…</p>':'<p><a href="#account">Log in</a> to contact the creator.</p>'):!user?`<p><a href="#account">Log in or sign up</a> to ${one.price>0?'buy':'download'}.</p>`:one.price>0?'<div id="pay">Loading…</div>':one.file_path?'<button id="dl">Download</button>':'<p>No file yet.</p>'}<p id="msg" role="status"></p></div></div>`;
+      const fav=document.createElement('button');
+      const label=()=>{fav.textContent=saved().includes(one.id)?'★ Saved':'☆ Save'};
+      fav.onclick=()=>{
+        const a=saved();
+        try{localStorage.setItem('saved',JSON.stringify(a.includes(one.id)?a.filter(x=>x!==one.id):[...a,one.id]))}catch(e){}
+        label();
+      };
+      label();app.querySelector('h1').after(fav);
+      if(user&&user.id!==one.owner){
+        const m=document.createElement('a');m.href='#m'+one.owner;m.textContent=' Message creator';
+        fav.after(m);
+      }
+      if(one.category==='Services'){
+        const n=document.createElement('p');n.className='mute';
+        n.textContent='You pay the creator directly. Lootdock offers no buyer protection for services.';
+        fav.after(n);
+      }
+      const dl=document.getElementById('dl');if(dl)dl.onclick=async()=>{
+        if(user.id!==one.owner)await db.from('downloads').insert({product_id:one.id});
+        download(one.file_path);
+      };
+      if(user&&one.category==='Services'){
+        const {data:c}=await db.from('contacts').select('discord').eq('product_id',one.id);
+        const el=document.getElementById('contact');
+        if(id===run&&el)el.textContent=c&&c.length?'Discord: '+c[0].discord:'No contact given.';
+      }
+      document.title=one.name+' – Lootdock';
+      const share=document.createElement('button');share.textContent='Copy link';
+      share.onclick=async()=>{try{await navigator.clipboard.writeText(location.href);share.textContent='Copied'}catch(e){share.textContent='Copy the address bar'}};
+      app.querySelector('h1').after(share);
+      const more=data.filter(p=>p.owner===one.owner&&p.id!==one.id).slice(0,3);
+      if(more.length)app.insertAdjacentHTML('beforeend','<h1>More from this creator</h1>'+more.map(p=>`<a class="row" href="#p${p.id}"><div><span>${price(p.price)}</span><strong>${esc(p.name)}</strong></div></a>`).join(''));
+      if(user&&one.price>0&&one.category!=='Services')await payBox(one,id);
+      await reviews(one,id);
+      if(id===run&&user)reportForm(one);
+      return;
+    }
+    if(h==='saved'){
+      const mine=data.filter(p=>saved().includes(p.id));
+      app.innerHTML='<h1>Saved</h1>'+(mine.map(p=>`<a class="row" href="#p${p.id}"><div><span>${price(p.price)}</span><strong>${esc(p.name)}</strong><small>${esc(p.category)}</small></div></a>`).join('')||'<p>Nothing saved yet.</p>');
+      return;
+    }
+    if(h[0]==='u'){
+      const own=data.filter(p=>'u'+p.owner===h);
+      app.innerHTML=`<p><a href="#browse">Browse</a></p><h1>${own.length?esc(own[0].creator):'Creator'}</h1><div id="head"></div><p class="mute">${own.length} products, ${own.reduce((a,p)=>a+(p.downloads||0),0)} downloads</p>${own.map(p=>`<a class="row" href="#p${p.id}"><div><span>${price(p.price)}</span><strong>${esc(p.name)}</strong><small>${esc(p.category)}</small></div></a>`).join('')}`;
+      await creatorHead(h.slice(1),id);
+      return;
+    }
+    const top=data.filter(p=>p.downloads>0).sort((a,b)=>b.downloads-a.downloads).slice(0,3);
+    app.innerHTML=`<section class="hero"><h1>Buy fair. Sell fair.</h1><p>Plugins, setups and configs for your Minecraft server. Every product is reviewed by staff.</p><a class="cta" href="#sell">Start selling</a></section>${top.length?`<h1>Popular</h1><div class="cards">${top.map(p=>`<a class="row" href="#p${p.id}">${p.img?`<img class="ico" src="${esc(p.img)}" alt="">`:`<div class="ico" aria-hidden="true">${esc(p.name[0].toUpperCase())}</div>`}<div><strong>${esc(p.name)}</strong><small>${price(p.price)}, downloads: ${p.downloads}</small></div></a>`).join('')}</div>`:''}<h1>Minecraft resources</h1><div class="layout"><nav class="box side" aria-label="Categories">${['',...cats].map(c=>`<button data-c="${c}" aria-pressed="${!c}">${c||'All'}<small class="mute">${data.filter(p=>!c||p.category===c).length}</small></button>`).join('')}</nav><div><div class="bar"><input id="q" placeholder="Search by product or creator" aria-label="Search"><select id="s" aria-label="Sort"><option value="new">Newest</option><option value="top">Most downloaded</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option><option value="free">Free only</option><option value="saved">Saved only</option></select></div><div id="list"></div></div></div>`;
+    const q=document.getElementById('q'),sort=document.getElementById('s');
+    let cat='',limit=20;
+    const list=()=>{
+      const t=q.value.toLowerCase(),v=sort.value;
+      const found=data.filter(p=>(!cat||p.category===cat)&&(v!=='free'||p.price==0)&&(v!=='saved'||saved().includes(p.id))&&(p.name+' '+p.description+' '+p.creator).toLowerCase().includes(t));
+      if(v==='top')found.sort((a,b)=>(b.downloads||0)-(a.downloads||0));
+      if(v==='low')found.sort((a,b)=>a.price-b.price);
+      if(v==='high')found.sort((a,b)=>b.price-a.price);
+      document.getElementById('list').innerHTML=found.slice(0,limit).map(p=>`<a class="row" href="#p${p.id}">${p.img?`<img class="ico" src="${esc(p.img)}" alt="">`:`<div class="ico" aria-hidden="true">${esc(p.name[0].toUpperCase())}</div>`}<div><span>${price(p.price)}</span><strong>${esc(p.name)}${Date.now()-new Date(p.created_at)<6048e5?' <em class="new">New</em>':''}</strong><small>${esc(p.category)} by ${esc(p.creator)}, ${day(p)}, downloads: ${p.downloads||0}</small></div></a>`).join('')||'<p class="row">No products found.</p>';
+      if(found.length>limit){
+        const b=document.createElement('button');b.textContent='Load more';
+        b.onclick=()=>{limit+=20;list()};
+        document.getElementById('list').append(b);
+      }
+    };
+    app.querySelectorAll('[data-c]').forEach(x=>x.onclick=()=>{
+      cat=x.dataset.c;
+      app.querySelectorAll('[data-c]').forEach(y=>y.setAttribute('aria-pressed',y===x));
+      list();
+    });
+    q.oninput=sort.onchange=list;list();
+  }
+}
+
+async function start(session){
+  user=session?session.user:null;
+  staff=false;
+  if(user){const {data}=await db.from('staff').select('user_id').eq('user_id',user.id);staff=!!(data&&data.length)}
+  document.getElementById('staffLink').hidden=!staff;
+  document.getElementById('inboxLink').hidden=!user;
+  document.getElementById('acc').textContent=user?'Account':'Log in';
+  await finishPayment();
+  render();
+}
+let last;
+db.auth.onAuthStateChange((event,s)=>{
+  if(event==='PASSWORD_RECOVERY'){recovery=true;setTimeout(render,0)}
+  const uid=s?s.user.id:null;
+  if(uid===last)return;
+  last=uid;
+  setTimeout(()=>start(s),0);
+});
+onhashchange=render;
+setInterval(()=>{
+  const t=document.querySelector('#mf textarea');
+  if(location.hash.startsWith('#m')&&t&&!t.value&&document.activeElement!==t&&!document.hidden)render();
+},15000);
+</script>
+</body>
+</html>border-bottom:4px solid var(--crate)}
 header b{margin-right:auto;font-size:1.3rem;color:#fff}
 header a{color:#e4eef1;text-decoration:none;font-weight:600}
 main,footer{max-width:1112px;margin:0 auto;padding:16px}
