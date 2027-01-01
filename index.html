@@ -32,6 +32,7 @@ a.row{display:flex;gap:14px;align-items:center}a.row:hover{border-color:var(--wa
 .row span{float:right;font-weight:700;margin-left:8px}
 .row small,.mute{color:var(--mute);display:block}
 .desc{white-space:pre-wrap}
+.new{font:700 .75rem system-ui;background:var(--crate);color:#10303a;border-radius:4px;padding:1px 6px}
 img.ico{object-fit:cover}
 .hero{background:#10303a;color:#e4eef1;border-radius:12px;padding:32px 24px;margin-bottom:20px}
 .hero h1{font-size:clamp(1.8rem,6vw,2.6rem);color:#fff;margin:0 0 8px}
@@ -44,7 +45,7 @@ footer{font-size:.85rem;color:var(--mute)}
 </style>
 </head>
 <body>
-<header><b>Lootdock</b><a href="#browse">Browse</a><a href="#sell">Sell</a><a href="#inbox" id="inboxLink" hidden>Messages</a><a href="#staff" id="staffLink" hidden>Staff review</a><a href="#account" id="acc">Log in</a></header>
+<header><b>Lootdock</b><a href="#browse">Browse</a><a href="#saved">Saved</a><a href="#sell">Sell</a><a href="#help">Help</a><a href="#inbox" id="inboxLink" hidden>Messages</a><a href="#staff" id="staffLink" hidden>Staff review</a><a href="#account" id="acc">Log in</a></header>
 <main id="app">Loading…</main>
 <footer>Early test version: no payments yet. Not affiliated with Mojang or Microsoft. <a href="legal.html">Rules, privacy and imprint</a></footer>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -190,7 +191,10 @@ async function render(){
     };
     return;
   }
-  if(h==='inbox'||(h[0]==='m'&&h.length===37)){
+  document.title='Lootdock – Minecraft marketplace';
+  if(h==='help'){
+    app.innerHTML='<h1>Help</h1>'+[['Do I need an account?','Not for browsing. You need one to download, sell or send messages.'],['How do I sell?','Create an account, choose a username, then open Sell.'],['Why is my product not visible?','Staff has to approve it first. Check the status under Account.'],['Can I pay here?','Not yet. Payments are still being planned.'],['I found a stolen or harmful product.','Open it and use “Report this product”.']].map(x=>`<details class="row"><summary>${x[0]}</summary><p>${x[1]}</p></details>`).join('');
+  }else if(h==='inbox'||(h[0]==='m'&&h.length===37)){
     await chat(h.slice(0,1)==='m'?h.slice(1):null,id);
   }else if(h==='account'){
     if(user){
@@ -202,7 +206,8 @@ async function render(){
       document.getElementById('mine').innerHTML=error?esc(error.message):data.map(p=>`<div class="row"><span>${esc(p.status)}</span><strong>${esc(p.name)}</strong><br>${p.category==='Services'?'':`<button data-up="${p.id}">Upload new version</button>`}</div>`).join('')||'Nothing submitted yet.';
       document.querySelectorAll('[data-up]').forEach(b=>b.onclick=()=>updateForm(b));
     }else{
-      app.innerHTML=`<h1>Log in or sign up</h1><form id="f"><input name="email" type="email" placeholder="Email" required autocomplete="email"><input name="password" type="password" placeholder="Password (at least 8 characters)" minlength="8" required><button value="in">Log in</button> <button value="up">Create account</button> <button type="button" id="forgot">Forgot password?</button></form><p id="msg" role="status"></p>`;
+      app.innerHTML=`<h1>Log in or sign up</h1><form id="f"><input name="email" type="email" placeholder="Email" required autocomplete="email"><input name="password" type="password" placeholder="Password (at least 8 characters)" minlength="8" required><label><input type="checkbox" id="show" style="width:auto"> Show password</label><br><button value="in">Log in</button> <button value="up">Create account</button> <button type="button" id="forgot">Forgot password?</button></form><p id="msg" role="status"></p>`;
+      document.getElementById('show').onchange=e=>{document.querySelector('#f [name=password]').type=e.target.checked?'text':'password'};
       document.getElementById('forgot').onclick=async()=>{
         const email=document.querySelector('#f [name=email]').value.trim();
         if(!email){say('Enter your email first.');return}
@@ -300,26 +305,42 @@ async function render(){
         const el=document.getElementById('contact');
         if(id===run&&el)el.textContent=c&&c.length?'Discord: '+c[0].discord:'No contact given.';
       }
+      document.title=one.name+' – Lootdock';
+      const share=document.createElement('button');share.textContent='Copy link';
+      share.onclick=async()=>{try{await navigator.clipboard.writeText(location.href);share.textContent='Copied'}catch(e){share.textContent='Copy the address bar'}};
+      app.querySelector('h1').after(share);
+      const more=data.filter(p=>p.owner===one.owner&&p.id!==one.id).slice(0,3);
+      if(more.length)app.insertAdjacentHTML('beforeend','<h1>More from this creator</h1>'+more.map(p=>`<a class="row" href="#p${p.id}"><div><span>${price(p.price)}</span><strong>${esc(p.name)}</strong></div></a>`).join(''));
       await reviews(one,id);
       if(id===run&&user)reportForm(one);
       return;
     }
+    if(h==='saved'){
+      const mine=data.filter(p=>saved().includes(p.id));
+      app.innerHTML='<h1>Saved</h1>'+(mine.map(p=>`<a class="row" href="#p${p.id}"><div><span>${price(p.price)}</span><strong>${esc(p.name)}</strong><small>${esc(p.category)}</small></div></a>`).join('')||'<p>Nothing saved yet.</p>');
+      return;
+    }
     if(h[0]==='u'){
       const own=data.filter(p=>'u'+p.owner===h);
-      app.innerHTML=`<p><a href="#browse">Browse</a></p><h1>${own.length?esc(own[0].creator):'Creator'}</h1><p class="mute">${own.length} products</p>${own.map(p=>`<a class="row" href="#p${p.id}"><div><span>${price(p.price)}</span><strong>${esc(p.name)}</strong><small>${esc(p.category)}</small></div></a>`).join('')}`;
+      app.innerHTML=`<p><a href="#browse">Browse</a></p><h1>${own.length?esc(own[0].creator):'Creator'}</h1><p class="mute">${own.length} products, ${own.reduce((a,p)=>a+(p.downloads||0),0)} downloads</p>${own.map(p=>`<a class="row" href="#p${p.id}"><div><span>${price(p.price)}</span><strong>${esc(p.name)}</strong><small>${esc(p.category)}</small></div></a>`).join('')}`;
       return;
     }
     const top=data.filter(p=>p.downloads>0).sort((a,b)=>b.downloads-a.downloads).slice(0,3);
     app.innerHTML=`<section class="hero"><h1>Buy fair. Sell fair.</h1><p>Plugins, setups and configs for your Minecraft server. Every product is reviewed by staff.</p><a class="cta" href="#sell">Start selling</a></section>${top.length?`<h1>Popular</h1><div class="cards">${top.map(p=>`<a class="row" href="#p${p.id}">${p.img?`<img class="ico" src="${esc(p.img)}" alt="">`:`<div class="ico" aria-hidden="true">${esc(p.name[0].toUpperCase())}</div>`}<div><strong>${esc(p.name)}</strong><small>${price(p.price)}, downloads: ${p.downloads}</small></div></a>`).join('')}</div>`:''}<h1>Minecraft resources</h1><div class="layout"><nav class="box side" aria-label="Categories">${['',...cats].map(c=>`<button data-c="${c}" aria-pressed="${!c}">${c||'All'}<small class="mute">${data.filter(p=>!c||p.category===c).length}</small></button>`).join('')}</nav><div><div class="bar"><input id="q" placeholder="Search by product or creator" aria-label="Search"><select id="s" aria-label="Sort"><option value="new">Newest</option><option value="top">Most downloaded</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option><option value="free">Free only</option><option value="saved">Saved only</option></select></div><div id="list"></div></div></div>`;
     const q=document.getElementById('q'),sort=document.getElementById('s');
-    let cat='';
+    let cat='',limit=20;
     const list=()=>{
       const t=q.value.toLowerCase(),v=sort.value;
       const found=data.filter(p=>(!cat||p.category===cat)&&(v!=='free'||p.price==0)&&(v!=='saved'||saved().includes(p.id))&&(p.name+' '+p.description+' '+p.creator).toLowerCase().includes(t));
       if(v==='top')found.sort((a,b)=>(b.downloads||0)-(a.downloads||0));
       if(v==='low')found.sort((a,b)=>a.price-b.price);
       if(v==='high')found.sort((a,b)=>b.price-a.price);
-      document.getElementById('list').innerHTML=found.map(p=>`<a class="row" href="#p${p.id}">${p.img?`<img class="ico" src="${esc(p.img)}" alt="">`:`<div class="ico" aria-hidden="true">${esc(p.name[0].toUpperCase())}</div>`}<div><span>${price(p.price)}</span><strong>${esc(p.name)}</strong><small>${esc(p.category)} by ${esc(p.creator)}, ${day(p)}, downloads: ${p.downloads||0}</small></div></a>`).join('')||'<p class="row">No products found.</p>';
+      document.getElementById('list').innerHTML=found.slice(0,limit).map(p=>`<a class="row" href="#p${p.id}">${p.img?`<img class="ico" src="${esc(p.img)}" alt="">`:`<div class="ico" aria-hidden="true">${esc(p.name[0].toUpperCase())}</div>`}<div><span>${price(p.price)}</span><strong>${esc(p.name)}${Date.now()-new Date(p.created_at)<6048e5?' <em class="new">New</em>':''}</strong><small>${esc(p.category)} by ${esc(p.creator)}, ${day(p)}, downloads: ${p.downloads||0}</small></div></a>`).join('')||'<p class="row">No products found.</p>';
+      if(found.length>limit){
+        const b=document.createElement('button');b.textContent='Load more';
+        b.onclick=()=>{limit+=20;list()};
+        document.getElementById('list').append(b);
+      }
     };
     app.querySelectorAll('[data-c]').forEach(x=>x.onclick=()=>{
       cat=x.dataset.c;
@@ -348,6 +369,10 @@ db.auth.onAuthStateChange((event,s)=>{
   setTimeout(()=>start(s),0);
 });
 onhashchange=render;
+setInterval(()=>{
+  const t=document.querySelector('#mf textarea');
+  if(location.hash.startsWith('#m')&&t&&!t.value&&document.activeElement!==t&&!document.hidden)render();
+},15000);
 </script>
 </body>
 </html>
