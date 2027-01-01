@@ -51,7 +51,7 @@ footer{font-size:.85rem;color:var(--mute)}
 <script>
 const db=supabase.createClient('https://urtgrorwlpiapntmmlkt.supabase.co','sb_publishable_7XUSgcljkwmn1pS6UidHtQ_tkjfXevv');
 const app=document.getElementById('app');
-const cats=['Plugins','Setups','Configs'];
+const cats=['Plugins','Setups','Configs','Services'];
 const opts=cats.map(c=>`<option>${c}</option>`).join('');
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const price=p=>p>0?'€'+Number(p).toFixed(2):'Free';
@@ -152,7 +152,7 @@ async function render(){
       profile(id);
       const {data,error}=await db.from('products').select('*').eq('owner',user.id).order('id',{ascending:false});
       if(id!==run)return;
-      document.getElementById('mine').innerHTML=error?esc(error.message):data.map(p=>`<div class="row"><span>${esc(p.status)}</span><strong>${esc(p.name)}</strong><br><button data-up="${p.id}">Upload new version</button></div>`).join('')||'Nothing submitted yet.';
+      document.getElementById('mine').innerHTML=error?esc(error.message):data.map(p=>`<div class="row"><span>${esc(p.status)}</span><strong>${esc(p.name)}</strong><br>${p.category==='Services'?'':`<button data-up="${p.id}">Upload new version</button>`}</div>`).join('')||'Nothing submitted yet.';
       document.querySelectorAll('[data-up]').forEach(b=>b.onclick=()=>updateForm(b));
     }else{
       app.innerHTML=`<h1>Log in or sign up</h1><form id="f"><input name="email" type="email" placeholder="Email" required autocomplete="email"><input name="password" type="password" placeholder="Password (at least 8 characters)" minlength="8" required><button value="in">Log in</button> <button value="up">Create account</button></form><p id="msg" role="status"></p>`;
@@ -171,23 +171,33 @@ async function render(){
     const {data:me}=await db.from('profiles').select('username').eq('user_id',user.id);
     if(id!==run)return;
     if(!me||!me.length){app.innerHTML='<h1>Publish a product</h1><p>First <a href="#account">choose your username</a>.</p>';return}
-    app.innerHTML=`<h1>Publish a product</h1><form id="f"><input name="name" placeholder="Product name" required maxlength="60"><select name="category">${opts}</select><input name="price" type="number" min="0" max="999999" step="0.01" placeholder="Price in € (0 = free)" required><textarea name="description" rows="4" placeholder="Description" required maxlength="1000"></textarea><label>Product file (.jar, .zip or .yml, max. 20 MB)<input name="file" type="file" accept=".jar,.zip,.yml" required></label><label>Product image (optional, PNG, JPG or WebP, max. 2 MB)<input name="image" type="file" accept="image/png,image/jpeg,image/webp"></label><button>Send for review</button></form><p id="msg" role="status"></p>`;
+    app.innerHTML=`<h1>Publish a product</h1><form id="f"><input name="name" placeholder="Product name" required maxlength="60"><select name="category">${opts}</select><input name="price" type="number" min="0" max="999999" step="0.01" placeholder="Price in € (0 = free)" required><textarea name="description" rows="4" placeholder="Description" required maxlength="1000"></textarea><label>Product file (.jar, .zip or .yml, max. 20 MB)<input name="file" type="file" accept=".jar,.zip,.yml" required></label><input name="contact" placeholder="Your Discord username (services only)" maxlength="60" hidden><label>Product image (optional, PNG, JPG or WebP, max. 2 MB)<input name="image" type="file" accept="image/png,image/jpeg,image/webp"></label><button>Send for review</button></form><p id="msg" role="status"></p>`;
     const f=document.getElementById('f');
+    f.category.onchange=()=>{
+      const v=f.category.value==='Services';
+      f.file.parentElement.hidden=v;f.file.required=!v;
+      f.contact.hidden=!v;f.contact.required=v;
+    };
     f.onsubmit=async e=>{
       e.preventDefault();
       const row=Object.fromEntries(new FormData(f)),file=row.file,btn=f.querySelector('button');
       delete row.file;
+      const svc=row.category==='Services',contact=row.contact;delete row.contact;
       const img=row.image;delete row.image;
       if(img.size&&(!['image/png','image/jpeg','image/webp'].includes(img.type)||img.size>2097152)){say('Image must be PNG, JPG or WebP up to 2 MB.');return}
-      if(!/\.(jar|zip|yml)$/i.test(file.name)||file.size>20971520){say('Use a .jar, .zip or .yml file up to 20 MB.');return}
+      if(!svc&&(!/\.(jar|zip|yml)$/i.test(file.name)||file.size>20971520)){say('Use a .jar, .zip or .yml file up to 20 MB.');return}
       btn.disabled=true;say('Uploading…');
-      row.file_path=user.id+'/'+Date.now()+'-'+file.name.replace(/[^a-z0-9._-]/gi,'_');
-      let {error}=await db.storage.from('files').upload(row.file_path,file);
+      let error,saved;
+      if(!svc){
+        row.file_path=user.id+'/'+Date.now()+'-'+file.name.replace(/[^a-z0-9._-]/gi,'_');
+        ({error}=await db.storage.from('files').upload(row.file_path,file));
+      }
       if(!error&&img.size){
         row.image_path=user.id+'/'+Date.now()+'.'+img.type.split('/')[1];
         ({error}=await db.storage.from('images').upload(row.image_path,img));
       }
-      if(!error)({error}=await db.from('products').insert(row));
+      if(!error)({data:saved,error}=await db.from('products').insert(row).select('id').single());
+      if(!error&&svc)({error}=await db.from('contacts').insert({product_id:saved.id,discord:contact}));
       btn.disabled=false;
       if(error)say(error.message);else{f.reset();say('Sent for review.')}
     };
@@ -210,11 +220,16 @@ async function render(){
     const day=p=>new Date(p.created_at).toLocaleDateString('en-GB');
     const one=data.find(p=>'p'+p.id===h);
     if(one){
-      app.innerHTML=`<p><a href="#browse">Browse</a> / ${esc(one.category)}</p><h1>${esc(one.name)}</h1><div class="layout" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))"><div class="box">${one.img?`<img class="shot" src="${esc(one.img)}" alt="">`:''}<p class="desc">${esc(one.description)}</p></div><div class="box"><h1>${price(one.price)}</h1><p>By <a href="#u${one.owner}">${esc(one.creator)}</a></p><p class="mute">Added ${day(one)}</p>${one.version?`<p class="mute">Version ${esc(one.version)}</p>`:''}${one.changelog?`<p class="desc">${esc(one.changelog)}</p>`:''}<p class="mute">Downloads: ${one.downloads||0}</p><br>${!user?`<p><a href="#account">Log in or sign up</a> to ${one.price>0?'buy':'download'}.</p>`:one.price>0?'<p>Payments are coming soon.</p>':one.file_path?'<button id="dl">Download</button>':'<p>No file yet.</p>'}<p id="msg" role="status"></p></div></div>`;
+      app.innerHTML=`<p><a href="#browse">Browse</a> / ${esc(one.category)}</p><h1>${esc(one.name)}</h1><div class="layout" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))"><div class="box">${one.img?`<img class="shot" src="${esc(one.img)}" alt="">`:''}<p class="desc">${esc(one.description)}</p></div><div class="box"><h1>${price(one.price)}</h1><p>By <a href="#u${one.owner}">${esc(one.creator)}</a></p><p class="mute">Added ${day(one)}</p>${one.version?`<p class="mute">Version ${esc(one.version)}</p>`:''}${one.changelog?`<p class="desc">${esc(one.changelog)}</p>`:''}<p class="mute">Downloads: ${one.downloads||0}</p><br>${one.category==='Services'?(user?'<p id="contact">Loading contact…</p>':'<p><a href="#account">Log in</a> to contact the creator.</p>'):!user?`<p><a href="#account">Log in or sign up</a> to ${one.price>0?'buy':'download'}.</p>`:one.price>0?'<p>Payments are coming soon.</p>':one.file_path?'<button id="dl">Download</button>':'<p>No file yet.</p>'}<p id="msg" role="status"></p></div></div>`;
       const dl=document.getElementById('dl');if(dl)dl.onclick=async()=>{
         if(user.id!==one.owner)await db.from('downloads').insert({product_id:one.id});
         download(one.file_path);
       };
+      if(user&&one.category==='Services'){
+        const {data:c}=await db.from('contacts').select('discord').eq('product_id',one.id);
+        const el=document.getElementById('contact');
+        if(id===run&&el)el.textContent=c&&c.length?'Discord: '+c[0].discord:'No contact given.';
+      }
       await reviews(one,id);
       if(id===run&&user)reportForm(one);
       return;
