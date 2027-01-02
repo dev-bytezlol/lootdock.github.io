@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Lootdock – Minecraft marketplace</title>
+<meta name="description" content="Marketplace for Minecraft server resources."><link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 10 10%22><rect width=%2210%22 height=%2210%22 fill=%22%23f2b134%22/></svg>"><title>Lootdock – Minecraft marketplace</title>
 <style>
 :root{--bg:#f3f6f7;--ink:#14262d;--card:#fff;--line:#d5e0e4;--mute:#5b7078;--water:#1f6f86;--crate:#f2b134;color-scheme:light}
 @media (prefers-color-scheme:dark){:root{--bg:#0d1b20;--ink:#e4eef1;--card:#142830;--line:#27434d;--mute:#93acb4;--water:#6cc3da;color-scheme:dark}}
@@ -42,10 +42,12 @@ img.ico{object-fit:cover}
 #msg{margin-top:12px;font-weight:600}
 footer{font-size:.85rem;color:var(--mute)}
 @media (max-width:700px){.layout{grid-template-columns:1fr}}
+.up{position:fixed;right:16px;bottom:16px}
+@media (max-width:700px){header{flex-wrap:nowrap;overflow-x:auto;gap:16px}header a,header b{white-space:nowrap}}
 </style>
 </head>
 <body>
-<header><b>Lootdock</b><a href="#browse">Browse</a><a href="#saved">Saved</a><a href="#following">Following</a><a href="#sell">Sell</a><a href="#requests">Requests</a><a href="#help">Help</a><a href="#alerts" id="alertLink" hidden>Alerts</a><a href="#inbox" id="inboxLink" hidden>Messages</a><a href="#staff" id="staffLink" hidden>Staff review</a><a href="#account" id="acc">Log in</a></header>
+<header><b>Lootdock</b><a href="#browse">Browse</a><a href="#saved">Saved</a><a href="#following">Following</a><a href="#sell">Sell</a><a href="#requests">Requests</a><a href="#creators">Creators</a><a href="#help">Help</a><a href="#alerts" id="alertLink" hidden>Alerts</a><a href="#inbox" id="inboxLink" hidden>Messages</a><a href="#staff" id="staffLink" hidden>Staff review</a><a href="#account" id="acc">Log in</a></header>
 <main id="app">Loading…</main>
 <footer>Early test version: PayPal runs in test mode. Not affiliated with Mojang or Microsoft. <a href="legal.html">Rules, privacy and imprint</a></footer>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -192,7 +194,7 @@ async function chat(other,id){
   };
 }
 
-const avatar=path=>path?`<img class="ico" alt="" src="${esc(db.storage.from('avatars').getPublicUrl(path).data.publicUrl)}">`:'';
+const avatar=path=>path?`<img loading="lazy" class="ico" alt="" src="${esc(db.storage.from('avatars').getPublicUrl(path).data.publicUrl)}">`:'';
 
 async function creatorHead(uid,id){
   const {data}=await db.from('profiles').select('*').eq('user_id',uid);
@@ -408,7 +410,14 @@ async function render(){
   }
   document.title='Lootdock – Minecraft marketplace';
   count();
-  if(h==='requests'){
+  if(h==='creators'){
+    const {data,error}=await db.from('products').select('owner,creator,downloads').eq('status','approved');
+    if(id!==run)return;
+    if(error){app.textContent=error.message;return}
+    const all={};
+    data.forEach(p=>{const c=all[p.owner]||(all[p.owner]={name:p.creator,n:0,d:0});c.n++;c.d+=p.downloads||0});
+    app.innerHTML='<h1>Top creators</h1>'+(Object.entries(all).sort((a,b)=>b[1].d-a[1].d||b[1].n-a[1].n).slice(0,50).map(([u,c],i)=>`<a class="row" href="#u${u}"><div><strong>${i+1}. ${esc(c.name)}</strong><small>${c.n} products, ${c.d} downloads</small></div></a>`).join('')||'<p>No creators yet.</p>');
+  }else if(h==='requests'){
     await requests(id);
   }else if(h==='alerts'){
     await alerts(id);
@@ -500,10 +509,10 @@ async function render(){
     if(id!==run)return;
     if(error){app.textContent='Could not load products: '+error.message;return}
     await pics(data);if(id!==run)return;
-    const day=p=>new Date(p.created_at).toLocaleDateString('en-GB');
+    const day=p=>{const d=Math.floor((Date.now()-new Date(p.created_at))/864e5);return d<1?'today':d<2?'yesterday':d<30?d+' days ago':new Date(p.created_at).toLocaleDateString('en-GB')};
     const one=data.find(p=>'p'+p.id===h);
     if(one){
-      app.innerHTML=`<p><a href="#browse">Browse</a> / ${esc(one.category)}</p><h1>${esc(one.name)}</h1><div class="layout" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))"><div class="box">${one.img?`<img class="shot" src="${esc(one.img)}" alt="">`:''}<p class="desc">${esc(one.description)}</p></div><div class="box"><h1>${price(one.price)}</h1><p>By <a href="#u${one.owner}">${esc(one.creator)}</a></p><p class="mute">Added ${day(one)}</p>${one.version?`<p class="mute">Version ${esc(one.version)}</p>`:''}${one.changelog?`<p class="desc">${esc(one.changelog)}</p>`:''}<p class="mute">Downloads: ${one.downloads||0}</p><br>${one.category==='Services'?(user?'<p id="contact">Loading contact…</p>':'<p><a href="#account">Log in</a> to contact the creator.</p>'):!user?`<p><a href="#account">Log in or sign up</a> to ${one.price>0?'buy':'download'}.</p>`:one.price>0?'<div id="pay">Loading…</div>':one.file_path?'<button id="dl">Download</button>':'<p>No file yet.</p>'}<p id="msg" role="status"></p></div></div>`;
+      app.innerHTML=`<p><a href="#browse">Browse</a> / ${esc(one.category)}</p><h1>${esc(one.name)}</h1><div class="layout" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))"><div class="box">${one.img?`<img class="shot" src="${esc(one.img)}" alt="">`:''}<p class="desc">${esc(one.description)}</p></div><div class="box"><h1>${price(one.price)}</h1><p>By <a href="#u${one.owner}">${esc(one.creator)}</a></p><p class="mute">Added: ${day(one)}</p>${one.version?`<p class="mute">Version ${esc(one.version)}</p>`:''}${one.changelog?`<p class="desc">${esc(one.changelog)}</p>`:''}<p class="mute">Downloads: ${one.downloads||0}</p><br>${one.category==='Services'?(user?'<p id="contact">Loading contact…</p>':'<p><a href="#account">Log in</a> to contact the creator.</p>'):!user?`<p><a href="#account">Log in or sign up</a> to ${one.price>0?'buy':'download'}.</p>`:one.price>0?'<div id="pay">Loading…</div>':one.file_path?'<button id="dl">Download</button>':'<p>No file yet.</p>'}<p id="msg" role="status"></p></div></div>`;
       const fav=document.createElement('button');
       const label=()=>{fav.textContent=saved().includes(one.id)?'★ Saved':'☆ Save'};
       fav.onclick=()=>{
@@ -538,6 +547,8 @@ async function render(){
       const more=data.filter(p=>p.owner===one.owner&&p.id!==one.id).slice(0,3);
       if(more.length)app.insertAdjacentHTML('beforeend','<h1>More from this creator</h1>'+more.map(p=>`<a class="row" href="#p${p.id}"><div><span>${price(p.price)}</span><strong>${esc(p.name)}</strong></div></a>`).join(''));
       if(user&&one.price>0&&one.category!=='Services')await payBox(one,id);
+      const rel=data.filter(p=>p.category===one.category&&p.id!==one.id&&p.owner!==one.owner).slice(0,3);
+      if(rel.length)app.insertAdjacentHTML('beforeend','<h1>Related</h1>'+rel.map(p=>`<a class="row" href="#p${p.id}"><div><strong>${esc(p.name)}</strong><small>${price(p.price)}</small></div></a>`).join(''));
       await extras(one,id);
       await reviews(one,id);
       if(id===run&&user)reportForm(one);
@@ -555,6 +566,7 @@ async function render(){
       app.innerHTML='<h1>Saved</h1>'+(mine.map(p=>`<a class="row" href="#p${p.id}"><div><span>${price(p.price)}</span><strong>${esc(p.name)}</strong><small>${esc(p.category)}</small></div></a>`).join('')||'<p>Nothing saved yet.</p>');
       return;
     }
+    if(h[0]==='p'){app.innerHTML='<h1>Product not found</h1><p>It was removed or is being reviewed. <a href="#browse">Browse products</a></p>';return}
     if(h[0]==='u'){
       const own=data.filter(p=>'u'+p.owner===h);
       app.innerHTML=`<p><a href="#browse">Browse</a></p><h1>${own.length?esc(own[0].creator):'Creator'}</h1><div id="head"></div><p class="mute">${own.length} products, ${own.reduce((a,p)=>a+(p.downloads||0),0)} downloads</p>${own.map(p=>`<a class="row" href="#p${p.id}"><div><span>${price(p.price)}</span><strong>${esc(p.name)}</strong><small>${esc(p.category)}</small></div></a>`).join('')}`;
@@ -562,7 +574,7 @@ async function render(){
       return;
     }
     const top=data.filter(p=>p.downloads>0).sort((a,b)=>b.downloads-a.downloads).slice(0,3);
-    app.innerHTML=`<section class="hero"><h1>Buy fair. Sell fair.</h1><p>Plugins, setups and configs for your Minecraft server. Every product is reviewed by staff.</p><a class="cta" href="#sell">Start selling</a></section>${data.some(p=>p.featured)?`<h1>Featured</h1><div class="cards">${data.filter(p=>p.featured).slice(0,3).map(p=>`<a class="row" href="#p${p.id}"><div><strong>${esc(p.name)}</strong><small>${esc(p.tagline||p.category)}</small></div></a>`).join('')}</div>`:''}${top.length?`<h1>Popular</h1><div class="cards">${top.map(p=>`<a class="row" href="#p${p.id}">${p.img?`<img class="ico" src="${esc(p.img)}" alt="">`:`<div class="ico" aria-hidden="true">${esc(p.name[0].toUpperCase())}</div>`}<div><strong>${esc(p.name)}</strong><small>${price(p.price)}, downloads: ${p.downloads}</small></div></a>`).join('')}</div>`:''}<h1>Minecraft resources</h1><div class="layout"><nav class="box side" aria-label="Categories">${['',...cats].map(c=>`<button data-c="${c}" aria-pressed="${!c}">${c||'All'}<small class="mute">${data.filter(p=>!c||p.category===c).length}</small></button>`).join('')}</nav><div><div class="bar"><input id="q" placeholder="Search by product or creator" aria-label="Search"><select id="s" aria-label="Sort"><option value="new">Newest</option><option value="top">Most downloaded</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option><option value="free">Free only</option><option value="saved">Saved only</option></select><select id="sw" aria-label="Software"><option value="">Any software</option>${soft.map(x=>`<option>${x}</option>`).join('')}</select></div><div id="list"></div></div></div>`;
+    app.innerHTML=`<section class="hero"><h1>Buy fair. Sell fair.</h1><p>Plugins, setups and configs for your Minecraft server. Every product is reviewed by staff.</p><a class="cta" href="#sell">Start selling</a></section>${data.some(p=>p.featured)?`<h1>Featured</h1><div class="cards">${data.filter(p=>p.featured).slice(0,3).map(p=>`<a class="row" href="#p${p.id}"><div><strong>${esc(p.name)}</strong><small>${esc(p.tagline||p.category)}</small></div></a>`).join('')}</div>`:''}${top.length?`<h1>Popular</h1><div class="cards">${top.map(p=>`<a class="row" href="#p${p.id}">${p.img?`<img loading="lazy" class="ico" src="${esc(p.img)}" alt="">`:`<div class="ico" aria-hidden="true">${esc(p.name[0].toUpperCase())}</div>`}<div><strong>${esc(p.name)}</strong><small>${price(p.price)}, downloads: ${p.downloads}</small></div></a>`).join('')}</div>`:''}<h1>Minecraft resources</h1><div class="layout"><nav class="box side" aria-label="Categories">${['',...cats].map(c=>`<button data-c="${c}" aria-pressed="${!c}">${c||'All'}<small class="mute">${data.filter(p=>!c||p.category===c).length}</small></button>`).join('')}</nav><div><div class="bar"><input id="q" placeholder="Search by product or creator" aria-label="Search"><select id="s" aria-label="Sort"><option value="new">Newest</option><option value="top">Most downloaded</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option><option value="free">Free only</option><option value="saved">Saved only</option></select><select id="sw" aria-label="Software"><option value="">Any software</option>${soft.map(x=>`<option>${x}</option>`).join('')}</select></div><p class="mute" id="count" role="status"></p><div id="list"></div></div></div>`;
     const q=document.getElementById('q'),sort=document.getElementById('s');
     let cat='',limit=20;
     const list=()=>{
@@ -570,8 +582,10 @@ async function render(){
       const found=data.filter(p=>(!cat||p.category===cat)&&(!document.getElementById('sw').value||p.software===document.getElementById('sw').value)&&(v!=='free'||p.price==0)&&(v!=='saved'||saved().includes(p.id))&&(p.name+' '+p.description+' '+p.creator+' '+(p.tags||'')+' '+(p.tagline||'')).toLowerCase().includes(t));
       if(v==='top')found.sort((a,b)=>(b.downloads||0)-(a.downloads||0));
       if(v==='low')found.sort((a,b)=>a.price-b.price);
+      document.getElementById('count').textContent=found.length+' results';
+      try{localStorage.setItem('sort',v)}catch(e){}
       if(v==='high')found.sort((a,b)=>b.price-a.price);
-      document.getElementById('list').innerHTML=found.slice(0,limit).map(p=>`<a class="row" href="#p${p.id}">${p.img?`<img class="ico" src="${esc(p.img)}" alt="">`:`<div class="ico" aria-hidden="true">${esc(p.name[0].toUpperCase())}</div>`}<div><span>${price(p.price)}</span><strong>${esc(p.name)}${Date.now()-new Date(p.created_at)<6048e5?' <em class="new">New</em>':''}</strong><small>${esc(p.category)} by ${esc(p.creator)}, ${day(p)}, downloads: ${p.downloads||0}</small>${p.tagline?`<small>${esc(p.tagline)}</small>`:''}</div></a>`).join('')||'<p class="row">No products found.</p>';
+      document.getElementById('list').innerHTML=found.slice(0,limit).map(p=>`<a class="row" href="#p${p.id}">${p.img?`<img loading="lazy" class="ico" src="${esc(p.img)}" alt="">`:`<div class="ico" aria-hidden="true">${esc(p.name[0].toUpperCase())}</div>`}<div><span>${price(p.price)}</span><strong>${esc(p.name)}${Date.now()-new Date(p.created_at)<6048e5?' <em class="new">New</em>':''}</strong><small>${esc(p.category)} by ${esc(p.creator)}, ${day(p)}, downloads: ${p.downloads||0}</small>${p.tagline?`<small>${esc(p.tagline)}</small>`:''}</div></a>`).join('')||'<p class="row">No products found.</p>';
       if(found.length>limit){
         const b=document.createElement('button');b.textContent='Load more';
         b.onclick=()=>{limit+=20;list()};
@@ -583,6 +597,8 @@ async function render(){
       app.querySelectorAll('[data-c]').forEach(y=>y.setAttribute('aria-pressed',y===x));
       list();
     });
+    try{sort.value=localStorage.getItem('sort')||'new'}catch(e){}
+    if(!sort.value)sort.value='new';
     q.oninput=sort.onchange=document.getElementById('sw').onchange=list;list();
   }
 }
@@ -609,7 +625,28 @@ db.auth.onAuthStateChange((event,s)=>{
   last=uid;
   setTimeout(()=>start(s),0);
 });
-onhashchange=render;
+onhashchange=()=>{scrollTo(0,0);render()};
+addEventListener('keydown',e=>{
+  const q=document.getElementById('q');
+  if(!q)return;
+  if(e.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){e.preventDefault();q.focus()}
+  if(e.key==='Escape'&&document.activeElement===q){q.value='';q.dispatchEvent(new Event('input'))}
+});
+app.addEventListener('input',e=>{
+  const t=e.target;
+  if(t.tagName!=='TEXTAREA'||t.maxLength<0)return;
+  if(!t.nextElementSibling||!t.nextElementSibling.classList.contains('len')){const n=document.createElement('small');n.className='len mute';t.after(n)}
+  t.nextElementSibling.textContent=t.value.length+' / '+t.maxLength;
+});
+let busy;
+app.addEventListener('submit',e=>{
+  if(busy===e.target){e.preventDefault();e.stopImmediatePropagation();return}
+  busy=e.target;setTimeout(()=>{busy=null},1500);
+},true);
+const up=document.createElement('button');
+up.textContent='↑ Top';up.className='up';up.hidden=true;up.onclick=()=>scrollTo({top:0,behavior:'smooth'});
+document.body.append(up);
+addEventListener('scroll',()=>{up.hidden=scrollY<600});
 setInterval(()=>{
   const t=document.querySelector('#mf textarea');
   if(location.hash.startsWith('#m')&&t&&!t.value&&document.activeElement!==t&&!document.hidden)render();
