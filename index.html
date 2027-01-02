@@ -86,13 +86,17 @@ main:has(#forgot){max-width:480px}
 .foot a{display:block;color:var(--mute);text-decoration:none;padding:2px 0}
 .foot a:hover{color:var(--water)}
 @media (max-width:760px){.product{grid-template-columns:minmax(0,1fr)}.product>.box:last-child{position:static;order:-1}}
+#hq{display:block;position:relative;z-index:1;width:100%;max-width:520px;margin-top:22px;background:#fff;color:#0f1c24;border:0;padding:15px 18px}
+.hero .cta{margin-top:14px}
+#msg:not(:empty),#rmsg:not(:empty){padding:10px 14px;border-left:4px solid var(--water);background:var(--card);border-radius:8px}
+::selection{background:var(--crate);color:#17242c}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
 <body>
-<header><b>Lootdock</b><a href="#browse">Browse</a><a href="#saved">Saved</a><a href="#following">Following</a><a href="#sell">Sell</a><a href="#requests">Requests</a><a href="#creators">Creators</a><a href="#help">Help</a><a href="#alerts" id="alertLink" hidden>Alerts</a><a href="#inbox" id="inboxLink" hidden>Messages</a><a href="#staff" id="staffLink" hidden>Staff review</a><a href="#account" id="acc">Log in</a></header>
+<header><b>Lootdock</b><a href="#browse">Browse</a><a href="#sell">Sell</a><a href="#requests">Requests</a><a href="#creators">Creators</a><a href="#alerts" id="alertLink" hidden>Alerts</a><a href="#inbox" id="inboxLink" hidden>Messages</a><a href="#staff" id="staffLink" hidden>Staff review</a><a href="#account" id="acc">Log in</a></header>
 <main id="app"><div class="skel" role="status" aria-label="Loading"><i></i><i></i><i></i></div></main>
-<footer><div class="foot"><div><strong>Lootdock</strong><p>Minecraft server resources, reviewed by staff.</p></div><nav><strong>Marketplace</strong><a href="#browse">Browse</a><a href="#creators">Creators</a><a href="#requests">Requests</a></nav><nav><strong>Support</strong><a href="#help">Help</a><a href="legal.html">Rules, privacy and imprint</a></nav></div><p>Early test version: PayPal runs in test mode. Not affiliated with Mojang or Microsoft.</p></footer>
+<footer><div class="foot"><div><strong>Lootdock</strong><p>Minecraft server resources, reviewed by staff.</p></div><nav><strong>Marketplace</strong><a href="#browse">Browse</a><a href="#creators">Creators</a><a href="#requests">Requests</a><a href="#saved">Saved</a><a href="#following">Following</a></nav><nav><strong>Support</strong><a href="#help">Help</a><a href="legal.html">Rules, privacy and imprint</a></nav></div><p>Early test version: PayPal runs in test mode. Not affiliated with Mojang or Microsoft.</p></footer>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 const db=supabase.createClient('https://urtgrorwlpiapntmmlkt.supabase.co','sb_publishable_7XUSgcljkwmn1pS6UidHtQ_tkjfXevv');
@@ -423,7 +427,7 @@ async function orders(id){
 }
 
 const soft=['Paper','Spigot','Purpur','Folia','Velocity','Fabric'];
-const fields=(p={})=>`<input name="tagline" placeholder="Short summary" maxlength="100" value="${esc(p.tagline||'')}"><input name="tags" placeholder="Tags, e.g. lobby, economy" maxlength="100" value="${esc(p.tags||'')}"><select name="software" aria-label="Server software"><option value="">Server software</option>${soft.map(x=>`<option${p.software===x?' selected':''}>${x}</option>`).join('')}</select><input name="mc_versions" placeholder="Minecraft versions, e.g. 1.21" maxlength="40" value="${esc(p.mc_versions||'')}"><input name="support" placeholder="Support Discord invite (https://discord.gg/…)" pattern="https://discord\\.(gg|com/invite)/[A-Za-z0-9-]+" value="${esc(p.support||'')}">`;
+const fields=(p={})=>`<input name="tagline" placeholder="Short summary" maxlength="100" value="${esc(p.tagline||'')}"><input name="tags" placeholder="Tags, e.g. lobby, economy" maxlength="100" value="${esc(p.tags||'')}"><select name="software" aria-label="Server software"><option value="">Server software</option>${soft.map(x=>`<option${p.software===x?' selected':''}>${x}</option>`).join('')}</select><input name="mc_versions" placeholder="Minecraft versions, e.g. 1.21" maxlength="40" value="${esc(p.mc_versions||'')}"><input name="support" placeholder="Support Discord invite (https://discord.gg/…)" pattern="https://discord\\.(gg|com/invite)/[A-Za-z0-9\\-]+" value="${esc(p.support||'')}">`;
 
 async function extras(p,id){
   const box=document.createElement('section');
@@ -471,7 +475,7 @@ async function render(){
     await chat(h.slice(0,1)==='m'?h.slice(1):null,id);
   }else if(h==='account'){
     if(user){
-      app.innerHTML=`<h1>Your account</h1><p>${esc(user.email)}</p><br><button id="out">Log out</button><div id="prof"></div><div id="orders"></div><h1>Your products</h1><div id="mine">Loading…</div>`;
+      app.innerHTML=`<h1>Your account</h1><p>${esc(user.email)}</p><br><p><a href="#saved">Saved</a> · <a href="#following">Following</a> · <a href="#sell">Sell a product</a></p><br><button id="out">Log out</button><div id="prof"></div><div id="orders"></div><h1>Your products</h1><div id="mine">Loading…</div>`;
       document.getElementById('out').onclick=()=>db.auth.signOut();
       profile(id);
       orders(id);
@@ -618,9 +622,12 @@ async function render(){
       return;
     }
     const top=data.filter(p=>p.downloads>0).sort((a,b)=>b.downloads-a.downloads).slice(0,3);
-    app.innerHTML=`<section class="hero"><h1>Buy fair. Sell fair.</h1><p>Plugins, setups and configs for your Minecraft server. Every product is reviewed by staff.</p><a class="cta" href="#sell">Start selling</a></section>${data.some(p=>p.featured)?`<h1>Featured</h1><div class="cards">${data.filter(p=>p.featured).slice(0,3).map(p=>`<a class="row" href="#p${p.id}"><div><strong>${esc(p.name)}</strong><small>${esc(p.tagline||p.category)}</small></div></a>`).join('')}</div>`:''}${top.length?`<h1>Popular</h1><div class="cards">${top.map(p=>`<a class="row" href="#p${p.id}">${p.img?`<img loading="lazy" class="ico" src="${esc(p.img)}" alt="">`:`<div class="ico" aria-hidden="true">${esc(p.name[0].toUpperCase())}</div>`}<div><strong>${esc(p.name)}</strong><small>${price(p.price)}, downloads: ${p.downloads}</small></div></a>`).join('')}</div>`:''}<h1>Minecraft resources</h1><div class="layout"><nav class="box side" aria-label="Categories">${['',...cats].map(c=>`<button data-c="${c}" aria-pressed="${!c}">${c||'All'}<small class="mute">${data.filter(p=>!c||p.category===c).length}</small></button>`).join('')}</nav><div><div class="bar"><input id="q" placeholder="Search by product or creator" aria-label="Search"><select id="s" aria-label="Sort"><option value="new">Newest</option><option value="top">Most downloaded</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option><option value="free">Free only</option><option value="saved">Saved only</option></select><select id="sw" aria-label="Software"><option value="">Any software</option>${soft.map(x=>`<option>${x}</option>`).join('')}</select></div><p class="mute" id="count" role="status"></p><div id="list"></div></div></div><h1>How it works</h1><div class="cards steps"><div class="box"><h1>1. Find</h1>Browse and search without an account.</div><div class="box"><h1>2. Get</h1>Log in to download or buy.</div><div class="box"><h1>3. Create</h1>Publish your work. Staff reviews it first.</div></div>`;
+    app.innerHTML=`<section class="hero"><h1>Buy fair. Sell fair.</h1><p>Plugins, setups and configs for your Minecraft server. Every product is reviewed by staff.</p><input id="hq" placeholder="Search plugins, setups, configs…" aria-label="Search"><a class="cta" href="#sell">Start selling</a></section>${data.some(p=>p.featured)?`<h1>Featured</h1><div class="cards">${data.filter(p=>p.featured).slice(0,3).map(p=>`<a class="row" href="#p${p.id}"><div><strong>${esc(p.name)}</strong><small>${esc(p.tagline||p.category)}</small></div></a>`).join('')}</div>`:''}${top.length?`<h1>Popular</h1><div class="cards">${top.map(p=>`<a class="row" href="#p${p.id}">${p.img?`<img loading="lazy" class="ico" src="${esc(p.img)}" alt="">`:`<div class="ico" aria-hidden="true">${esc(p.name[0].toUpperCase())}</div>`}<div><strong>${esc(p.name)}</strong><small>${price(p.price)}, downloads: ${p.downloads}</small></div></a>`).join('')}</div>`:''}<h1>Minecraft resources</h1><div class="layout"><nav class="box side" aria-label="Categories">${['',...cats].map(c=>`<button data-c="${c}" aria-pressed="${!c}">${c||'All'}<small class="mute">${data.filter(p=>!c||p.category===c).length}</small></button>`).join('')}</nav><div><div class="bar"><input id="q" placeholder="Search by product or creator" aria-label="Search"><select id="s" aria-label="Sort"><option value="new">Newest</option><option value="top">Most downloaded</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option><option value="free">Free only</option><option value="saved">Saved only</option></select><select id="sw" aria-label="Software"><option value="">Any software</option>${soft.map(x=>`<option>${x}</option>`).join('')}</select></div><p class="mute" id="count" role="status"></p><div id="list"></div></div></div><h1>How it works</h1><div class="cards steps"><div class="box"><h1>1. Find</h1>Browse and search without an account.</div><div class="box"><h1>2. Get</h1>Log in to download or buy.</div><div class="box"><h1>3. Create</h1>Publish your work. Staff reviews it first.</div></div>`;
     const q=document.getElementById('q'),sort=document.getElementById('s');
     let cat='',limit=20;
+    const hq=document.getElementById('hq');
+    hq.oninput=()=>{q.value=hq.value;list()};
+    hq.onkeydown=e=>{if(e.key==='Enter')document.getElementById('list').scrollIntoView({behavior:'smooth'})};
     const list=()=>{
       const t=q.value.toLowerCase(),v=sort.value;
       const found=data.filter(p=>(!cat||p.category===cat)&&(!document.getElementById('sw').value||p.software===document.getElementById('sw').value)&&(v!=='free'||p.price==0)&&(v!=='saved'||saved().includes(p.id))&&(p.name+' '+p.description+' '+p.creator+' '+(p.tags||'')+' '+(p.tagline||'')).toLowerCase().includes(t));
