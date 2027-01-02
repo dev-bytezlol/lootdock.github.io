@@ -90,13 +90,18 @@ main:has(#forgot){max-width:480px}
 .hero .cta{margin-top:14px}
 #msg:not(:empty),#rmsg:not(:empty){padding:10px 14px;border-left:4px solid var(--water);background:var(--card);border-radius:8px}
 ::selection{background:var(--crate);color:#17242c}
+fieldset{border:1px solid var(--line);border-radius:12px;padding:16px;margin:4px 0 16px;min-width:0}
+legend{font-weight:800;padding:0 8px}
+label textarea,label select{margin-top:6px;font-weight:400}
+.sheet{display:grid;grid-template-columns:minmax(120px,220px) 1fr;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:6px 18px}
+.sheet dt{color:var(--mute);padding:10px 12px 10px 0}.sheet dd{padding:10px 0;white-space:pre-wrap;overflow-wrap:anywhere}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
 <body>
 <header><b>Lootdock</b><a href="#browse">Browse</a><a href="#sell">Sell</a><a href="#requests">Requests</a><a href="#creators">Creators</a><a href="#alerts" id="alertLink" hidden>Alerts</a><a href="#inbox" id="inboxLink" hidden>Messages</a><a href="#staff" id="staffLink" hidden>Staff review</a><a href="#account" id="acc">Log in</a></header>
 <main id="app"><div class="skel" role="status" aria-label="Loading"><i></i><i></i><i></i></div></main>
-<footer><div class="foot"><div><strong>Lootdock</strong><p>Minecraft server resources, reviewed by staff.</p></div><nav><strong>Marketplace</strong><a href="#browse">Browse</a><a href="#creators">Creators</a><a href="#requests">Requests</a><a href="#saved">Saved</a><a href="#following">Following</a></nav><nav><strong>Support</strong><a href="#help">Help</a><a href="legal.html">Rules, privacy and imprint</a></nav></div><p>Early test version: PayPal runs in test mode. Not affiliated with Mojang or Microsoft.</p></footer>
+<footer><div class="foot"><div><strong>Lootdock</strong><p>Minecraft server resources, reviewed by staff.</p></div><nav><strong>Marketplace</strong><a href="#browse">Browse</a><a href="#creators">Creators</a><a href="#requests">Requests</a><a href="#saved">Saved</a><a href="#following">Following</a><a href="#news">News</a></nav><nav><strong>Support</strong><a href="#help">Help</a><a href="legal.html">Rules, privacy and imprint</a></nav></div><p>Early test version: PayPal runs in test mode. Not affiliated with Mojang or Microsoft.</p></footer>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 const db=supabase.createClient('https://urtgrorwlpiapntmmlkt.supabase.co','sb_publishable_7XUSgcljkwmn1pS6UidHtQ_tkjfXevv');
@@ -297,7 +302,7 @@ function manage(rows){
   });
   document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{
     const p=rows.find(x=>x.id==b.dataset.edit),f=document.createElement('form');
-    f.innerHTML=`<br><input name="name" required maxlength="60" value="${esc(p.name)}"><input name="price" type="number" min="0" max="999999" step="0.01" required value="${esc(p.price)}"><textarea name="description" rows="4" required maxlength="1000">${esc(p.description)}</textarea>${fields(p)}<p>The product is offline until staff approves the change.</p><button>Save changes</button><p role="status"></p>`;
+    f.innerHTML=`<br><input name="name" required maxlength="60" value="${esc(p.name)}"><input name="price" type="number" min="0" max="999999" step="0.01" required value="${esc(p.price)}"><textarea name="description" rows="4" required maxlength="1000">${esc(p.description)}</textarea>${fields(p)}${p.category==='Services'?'':adv(p)}<p>The product is offline until staff approves the change.</p><button>Save changes</button><p role="status"></p>`;
     b.replaceWith(f);
     f.onsubmit=async e=>{
       e.preventDefault();
@@ -305,6 +310,7 @@ function manage(rows){
       const {error}=await db.rpc('edit_product',{pid:p.id,new_name:d.get('name'),new_description:d.get('description'),new_price:Number(d.get('price'))});
       let fail=error;
       if(!fail)fail=(await db.rpc('set_details',{pid:p.id,t:d.get('tagline'),g:d.get('tags'),s:d.get('software'),v:d.get('mc_versions'),u:d.get('support')})).error;
+      if(!fail&&p.category!=='Services')fail=(await db.rpc('set_info',{pid:p.id,info:pick(d)})).error;
       if(fail)f.querySelector('[role=status]').textContent=fail.message;else render();
     };
   });
@@ -322,6 +328,15 @@ async function admin(id){
   const box=document.createElement('section');
   box.innerHTML=`<h1>Overview</h1><div class="cards">${stats.map(x=>`<div class="box"><h1>${x[1]}</h1>${x[0]}</div>`).join('')}</div><h1>Users</h1>${u.data.filter(x=>x.user_id!==user.id).map(x=>`<div class="row"><a href="#u${x.user_id}">${esc(x.username)}</a> <button data-ban="${x.user_id}">${banned.includes(x.user_id)?'Unblock':'Block'}</button></div>`).join('')}`;
   app.append(box);
+  const nf=document.createElement('form');
+  nf.innerHTML='<h1>New announcement</h1><input name="title" placeholder="Title" required maxlength="100"><textarea name="body" rows="4" placeholder="What changed?" required maxlength="2000"></textarea><button>Send to all users</button><p role="status"></p>';
+  box.prepend(nf);
+  nf.onsubmit=async e=>{
+    e.preventDefault();
+    const {error}=await db.from('announcements').insert(Object.fromEntries(new FormData(nf)));
+    nf.querySelector('[role=status]').textContent=error?error.message:'Sent.';
+    if(!error){nf.reset();count()}
+  };
   box.querySelectorAll('[data-ban]').forEach(btn=>btn.onclick=async()=>{
     const uid=btn.dataset.ban,is=banned.includes(uid);
     if(!is&&!btn.dataset.sure){btn.dataset.sure=1;btn.textContent='Click again: block and hide products';return}
@@ -431,8 +446,8 @@ const fields=(p={})=>`<input name="tagline" placeholder="Short summary" maxlengt
 
 async function extras(p,id){
   const box=document.createElement('section');
-  const info=[p.software,p.mc_versions,p.tags].filter(Boolean).map(esc).join(' · ');
-  box.innerHTML=`${info?`<p class="mute">${info}</p>`:''}${/^https:\/\/discord\.(gg|com\/invite)\//.test(p.support||'')?`<p><a href="${esc(p.support)}" target="_blank" rel="noopener">Support Discord</a></p>`:''}`;
+  const tags=[p.software,p.mc_versions,p.tags].filter(Boolean).map(esc).join(' · ');
+  box.innerHTML=`${sheet(p)?'<h1>Details</h1>'+sheet(p):''}${tags?`<p class="mute">${tags}</p>`:''}${/^https:\/\/discord\.(gg|com\/invite)\//.test(p.support||'')?`<p><a href="${esc(p.support)}" target="_blank" rel="noopener">Support Discord</a></p>`:''}`;
   app.append(box);
   if(staff){
     const b=document.createElement('button');b.textContent=p.featured?'Remove from featured':'Feature';
@@ -441,6 +456,24 @@ async function extras(p,id){
   }
   const {data}=await db.from('versions').select('*').eq('product_id',p.id).order('created_at',{ascending:false});
   if(id===run&&data&&data.length)box.insertAdjacentHTML('beforeend','<h1>Version history</h1>'+data.map(v=>`<div class="row"><strong>${esc(v.version)}</strong><p class="desc">${esc(v.changelog)}</p></div>`).join(''));
+}
+
+const info=[['dependencies','Dependencies','Each with its download link, e.g. Vault: https://…  or “None”'],['license','License / usage terms','e.g. one server, no resale, MIT'],['opensource','Open source',['No','Yes']],['source','Source code link (https)',''],['drm','DRM / license check',['DRM-free','License key or online check']],['obfuscated','Obfuscated code',['No','Yes']],['ai','AI usage',['No AI used','AI-assisted','Mostly AI-generated']],['network','External connections / data sent',['None','Yes, explained in description']],['install','Installation and setup','Short steps']];
+const adv=(p={})=>{const v=p.details||{};return `<fieldset><legend>Product details</legend>${info.map(([k,label,o])=>`<label>${label}${Array.isArray(o)?`<select name="d_${k}" required><option value="">Please choose</option>${o.map(x=>`<option${v[k]===x?' selected':''}>${x}</option>`).join('')}</select>`:k==='source'?`<input name="d_${k}" type="url" maxlength="200" placeholder="https://github.com/…" value="${esc(v[k]||'')}">`:`<textarea name="d_${k}" rows="2" maxlength="${k==='install'?500:150}" placeholder="${o}" required>${esc(v[k]||'')}</textarea>`}</label>`).join('')}</fieldset>`};
+const pick=form=>Object.fromEntries(info.map(([k])=>[k,form.get('d_'+k)||'']));
+const sheet=p=>{const v=p.details||{};const rows=info.filter(([k])=>v[k]).map(([k,label])=>`<dt>${label}</dt><dd>${k==='source'&&v[k].startsWith('https://')?`<a href="${esc(v[k])}" target="_blank" rel="noopener nofollow">${esc(v[k])}</a>`:links(v[k])}</dd>`).join('');return rows?`<dl class="sheet">${rows}</dl>`:''};
+
+const links=t=>esc(t).replace(/https:\/\/[^\s<]+/g,u=>`<a href="${u}" target="_blank" rel="noopener nofollow">${u}</a>`);
+
+async function news(id){
+  const {data,error}=await db.from('announcements').select('*').order('id',{ascending:false}).limit(30);
+  if(id!==run)return;
+  if(error){app.textContent=error.message;return}
+  app.innerHTML='<h1>Announcements</h1>'+(data.map(x=>`<div class="row"><strong>${esc(x.title)}</strong><small>${new Date(x.created_at).toLocaleDateString('en-GB')}</small><p class="desc">${links(x.body)}</p>${staff?`<button data-nd="${x.id}">Delete</button>`:''}</div>`).join('')||'<p>No announcements yet.</p>');
+  app.querySelectorAll('[data-nd]').forEach(b=>b.onclick=async()=>{
+    const {error}=await db.from('announcements').delete().eq('id',b.dataset.nd);
+    if(error)b.textContent=error.message;else render();
+  });
 }
 
 async function render(){
@@ -458,7 +491,9 @@ async function render(){
   document.title='Lootdock – Minecraft marketplace';
   document.querySelectorAll('header a').forEach(x=>x.toggleAttribute('aria-current',x.getAttribute('href')==='#'+(h||'browse')));
   count();
-  if(h==='creators'){
+  if(h==='news'){
+    await news(id);
+  }else if(h==='creators'){
     const {data,error}=await db.from('products').select('owner,creator,downloads').eq('status','approved');
     if(id!==run)return;
     if(error){app.textContent=error.message;return}
@@ -481,7 +516,7 @@ async function render(){
       orders(id);
       const {data,error}=await db.from('products').select('*').eq('owner',user.id).order('id',{ascending:false});
       if(id!==run)return;
-      document.getElementById('mine').innerHTML=error?esc(error.message):data.map(p=>`<div class="row"><span>${esc(p.status)}</span><strong>${esc(p.name)}</strong><br>${p.status==='rejected'&&p.reject_reason?`<p>Reason: ${esc(p.reject_reason)}</p>`:''}${p.category==='Services'?'':`<button data-up="${p.id}">Upload new version</button>`} <button data-edit="${p.id}">Edit</button> <button data-rm="${p.id}">Delete</button></div>`).join('')||'Nothing submitted yet.';
+      document.getElementById('mine').innerHTML=error?esc(error.message):data.map(p=>`<div class="row"><span>${esc(p.status)}</span><strong>${esc(p.name)}</strong><br>${p.status==='rejected'&&p.reject_reason?`<p class="desc"><strong>Not approved:</strong> ${links(p.reject_reason)}</p><p class="mute">Fix it with “Edit” to send it for review again.</p>`:''}${p.category==='Services'?'':`<button data-up="${p.id}">Upload new version</button>`} <button data-edit="${p.id}">Edit</button> <button data-rm="${p.id}">Delete</button></div>`).join('')||'Nothing submitted yet.';
       document.querySelectorAll('[data-up]').forEach(b=>b.onclick=()=>updateForm(b));
       manage(data);
     }else{
@@ -508,18 +543,21 @@ async function render(){
     const {data:me}=await db.from('profiles').select('username').eq('user_id',user.id);
     if(id!==run)return;
     if(!me||!me.length){app.innerHTML='<h1>Publish a product</h1><p>First <a href="#account">choose your username</a>.</p>';return}
-    app.innerHTML=`<h1>Publish a product</h1><p class="mute">Fill in the details, send it for review and watch the status under Account.</p><br><form id="f" class="box"><input name="name" placeholder="Product name" required maxlength="60"><select name="category">${opts}</select><input name="price" type="number" min="0" max="999999" step="0.01" placeholder="Price in € (0 = free)" required><textarea name="description" rows="4" placeholder="Description" required maxlength="1000"></textarea><label>Product file (.jar, .zip or .yml, max. 20 MB)<input name="file" type="file" accept=".jar,.zip,.yml" required></label><input name="contact" placeholder="Your Discord username (services only)" maxlength="60" hidden><label>Product image (optional, PNG, JPG or WebP, max. 2 MB)<input name="image" type="file" accept="image/png,image/jpeg,image/webp"></label>${fields()}<button>Send for review</button></form><p id="msg" role="status"></p>`;
+    app.innerHTML=`<h1>Publish a product</h1><p class="mute">Fill in the details, send it for review and watch the status under Account.</p><br><form id="f" class="box"><input name="name" placeholder="Product name" required maxlength="60"><select name="category">${opts}</select><input name="price" type="number" min="0" max="999999" step="0.01" placeholder="Price in € (0 = free)" required><textarea name="description" rows="4" placeholder="Description" required maxlength="1000"></textarea><label>Product file (.jar, .zip or .yml, max. 20 MB)<input name="file" type="file" accept=".jar,.zip,.yml" required></label><input name="contact" placeholder="Your Discord username (services only)" maxlength="60" hidden><label>Product image (optional, PNG, JPG or WebP, max. 2 MB)<input name="image" type="file" accept="image/png,image/jpeg,image/webp"></label>${fields()}${adv()}<button>Send for review</button></form><p id="msg" role="status"></p>`;
     const f=document.getElementById('f');
     f.category.onchange=()=>{
       const v=f.category.value==='Services';
       f.file.parentElement.hidden=v;f.file.required=!v;
       f.contact.hidden=!v;f.contact.required=v;
+      const set=f.querySelector('fieldset');set.hidden=set.disabled=v;
     };
     f.onsubmit=async e=>{
       e.preventDefault();
       const row=Object.fromEntries(new FormData(f)),file=row.file,btn=f.querySelector('button');
       delete row.file;
       const svc=row.category==='Services',contact=row.contact;delete row.contact;
+      if(!svc)row.details=pick(new FormData(f));
+      Object.keys(row).filter(k=>k.startsWith('d_')).forEach(k=>delete row[k]);
       const img=row.image;delete row.image;
       if(img.size&&(!['image/png','image/jpeg','image/webp'].includes(img.type)||img.size>2097152)){say('Image must be PNG, JPG or WebP up to 2 MB.');return}
       if(!svc&&(!/\.(jar|zip|yml)$/i.test(file.name)||file.size>20971520)){say('Use a .jar, .zip or .yml file up to 20 MB.');return}
@@ -542,7 +580,7 @@ async function render(){
     const {data,error}=await db.from('products').select('*').eq('status','pending').order('id');
     if(data)await pics(data);
     if(id!==run)return;
-    app.innerHTML='<h1>Waiting for review</h1><p id="msg" role="status"></p>'+(error?esc(error.message):data.map(p=>`<div class="row"><strong>${esc(p.name)}</strong> (${esc(p.category)}, ${price(p.price)}) by ${esc(p.creator)}${p.img?`<img class="shot" src="${esc(p.img)}" alt="">`:''}<p>${esc(p.description)}</p>${p.changelog?`<p class="desc">Update ${esc(p.version)}: ${esc(p.changelog)}</p>`:''}${p.file_path?`<button data-file="${esc(p.file_path)}">Download file</button> `:'<p>No file.</p>'}<input data-why="${p.id}" placeholder="Reason if rejected" maxlength="300"> <button data-id="${p.id}" data-s="approved">Approve</button> <button data-id="${p.id}" data-s="rejected">Reject</button></div>`).join('')||'<p>No products waiting.</p>');
+    app.innerHTML='<h1>Waiting for review</h1><p id="msg" role="status"></p>'+(error?esc(error.message):data.map(p=>`<div class="row"><strong>${esc(p.name)}</strong> (${esc(p.category)}, ${price(p.price)}) by ${esc(p.creator)}${p.img?`<img class="shot" src="${esc(p.img)}" alt="">`:''}<p>${esc(p.description)}</p>${sheet(p)}${p.changelog?`<p class="desc">Update ${esc(p.version)}: ${esc(p.changelog)}</p>`:''}${p.file_path?`<button data-file="${esc(p.file_path)}">Download file</button> `:'<p>No file.</p>'}<textarea data-why="${p.id}" rows="3" maxlength="1000" style="display:block;width:100%;margin:8px 0" placeholder="If rejected, explain what to fix. Example: Vault is required but missing under Dependencies. Add it with the download link: https://…"></textarea> <button data-id="${p.id}" data-s="approved">Approve</button> <button data-id="${p.id}" data-s="rejected">Reject</button></div>`).join('')||'<p>No products waiting.</p>');
     app.querySelectorAll('button[data-file]').forEach(b=>b.onclick=()=>download(b.dataset.file));
     app.querySelectorAll('button[data-id]').forEach(b=>b.onclick=async()=>{
       const why=app.querySelector(`[data-why="${b.dataset.id}"]`).value.trim();
