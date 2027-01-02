@@ -100,7 +100,7 @@ label textarea,label select{margin-top:6px;font-weight:400}
 .wmain h1{display:flex;align-items:center;gap:10px;font-size:1.15rem}.wmain .mute{margin-bottom:14px}
 .wmain h1 i{font-style:normal;width:28px;height:28px;border-radius:50%;background:var(--crate);color:#17242c;display:grid;place-items:center;font-size:.85rem}
 .wmain fieldset{border:0;padding:0;margin:0}.wmain legend{display:none}
-.wside{position:sticky;top:80px}.wside button,.wside progress{width:100%}.wside progress{accent-color:var(--crate);margin-top:8px}
+.wside{position:sticky;top:80px}.wside button,.wside progress{width:100%}.wside progress{appearance:none;height:8px;border:0;border-radius:99px;overflow:hidden;background:var(--line);margin-top:8px}.wside progress::-webkit-progress-bar{background:var(--line)}.wside progress::-webkit-progress-value{background:var(--crate)}.wside progress::-moz-progress-bar{background:var(--crate)}
 .pv{border:1px dashed var(--line);border-radius:12px;padding:12px;margin:10px 0}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-bottom:14px}
 .tiles button{background:var(--bg);color:var(--ink);border-color:var(--line);padding:18px 10px}
@@ -490,6 +490,7 @@ async function news(id){
 function wizard(f){
   const E=f.elements,mk=(tag,cls,html='')=>{const n=document.createElement(tag);n.className=cls;n.innerHTML=html;return n};
   const main=mk('div','wmain'),side=mk('aside','wside box');
+  f.append(main);
   const get=n=>n==='fieldset'?f.querySelector('fieldset'):['file','image'].includes(n)?E[n].closest('label'):E[n];
   [['Category and title','What are you selling?',['category','name','tagline','tags']],['Description and media','Explain features, commands and permissions.',['description','image']],['Compatibility','Where does it run and where do buyers get help?',['software','mc_versions','support']],['Technical details','Dependencies, license, DRM and AI usage.',['fieldset']],['Price and file','0 means free.',['price','file','contact']]].forEach(([title,hint,names],i)=>{
     const sec=mk('section','box',`<h1><i>${i+1}</i>${title}</h1><p class="mute">${hint}</p>`);
