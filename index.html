@@ -95,6 +95,17 @@ legend{font-weight:800;padding:0 8px}
 label textarea,label select{margin-top:6px;font-weight:400}
 .sheet{display:grid;grid-template-columns:minmax(120px,220px) 1fr;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:6px 18px}
 .sheet dt{color:var(--mute);padding:10px 12px 10px 0}.sheet dd{padding:10px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.wiz{max-width:none;display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;align-items:start}
+.wmain{display:grid;gap:16px;min-width:0}
+.wmain h1{display:flex;align-items:center;gap:10px;font-size:1.15rem}.wmain .mute{margin-bottom:14px}
+.wmain h1 i{font-style:normal;width:28px;height:28px;border-radius:50%;background:var(--crate);color:#17242c;display:grid;place-items:center;font-size:.85rem}
+.wmain fieldset{border:0;padding:0;margin:0}.wmain legend{display:none}
+.wside{position:sticky;top:80px}.wside button,.wside progress{width:100%}.wside progress{accent-color:var(--crate);margin-top:8px}
+.pv{border:1px dashed var(--line);border-radius:12px;padding:12px;margin:10px 0}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-bottom:14px}
+.tiles button{background:var(--bg);color:var(--ink);border-color:var(--line);padding:18px 10px}
+.tiles button[aria-pressed=true]{border-color:var(--crate);box-shadow:inset 0 0 0 2px var(--crate)}
+@media (max-width:860px){.wiz{grid-template-columns:minmax(0,1fr)}.wside{position:static}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
@@ -476,6 +487,39 @@ async function news(id){
   });
 }
 
+function wizard(f){
+  const E=f.elements,mk=(tag,cls,html='')=>{const n=document.createElement(tag);n.className=cls;n.innerHTML=html;return n};
+  const main=mk('div','wmain'),side=mk('aside','wside box');
+  const get=n=>n==='fieldset'?f.querySelector('fieldset'):['file','image'].includes(n)?E[n].closest('label'):E[n];
+  [['Category and title','What are you selling?',['category','name','tagline','tags']],['Description and media','Explain features, commands and permissions.',['description','image']],['Compatibility','Where does it run and where do buyers get help?',['software','mc_versions','support']],['Technical details','Dependencies, license, DRM and AI usage.',['fieldset']],['Price and file','0 means free.',['price','file','contact']]].forEach(([title,hint,names],i)=>{
+    const sec=mk('section','box',`<h1><i>${i+1}</i>${title}</h1><p class="mute">${hint}</p>`);
+    names.forEach(n=>sec.append(get(n)));
+    main.append(sec);
+  });
+  E.description.rows=10;
+  const tiles=mk('div','tiles');
+  cats.forEach(c=>{
+    const b=mk('button','',c);b.type='button';
+    b.onclick=()=>{E.category.value=c;E.category.dispatchEvent(new Event('change',{bubbles:true}));update()};
+    tiles.append(b);
+  });
+  E.category.before(tiles);E.category.style.display='none';
+  side.innerHTML='<strong>Preview</strong><div class="pv"></div><progress max="1" value="0" aria-label="Required fields filled"></progress><p class="mute pc"></p>';
+  side.append(f.querySelector(':scope>button'),document.getElementById('msg'));
+  f.className='wiz';f.replaceChildren(main,side);
+  function update(){
+    [...tiles.children].forEach(b=>b.setAttribute('aria-pressed',b.textContent===E.category.value));
+    side.querySelector('.pv').innerHTML=`<h1>${esc(E.namedItem('name').value||'Product name')}</h1><p class="mute">${esc(E.tagline.value||'Short summary')}</p><p>${esc(E.category.value)} · ${price(Number(E.price.value))}</p>`;
+    const req=[...f.querySelectorAll('[required]')].filter(x=>!x.matches(':disabled'));
+    const ok=req.filter(x=>x.validity.valid).length;
+    side.querySelector('progress').value=ok/(req.length||1);
+    side.querySelector('.pc').textContent=`${ok} of ${req.length} required fields done`;
+  }
+  f.addEventListener('input',update);f.addEventListener('change',update);
+  f.addEventListener('reset',()=>setTimeout(()=>{E.category.dispatchEvent(new Event('change'));f.querySelector('label .shot')?.remove();update()}));
+  update();
+}
+
 async function render(){
   const id=++run,h=location.hash.slice(1);
   if(recovery){
@@ -545,6 +589,7 @@ async function render(){
     if(!me||!me.length){app.innerHTML='<h1>Publish a product</h1><p>First <a href="#account">choose your username</a>.</p>';return}
     app.innerHTML=`<h1>Publish a product</h1><p class="mute">Fill in the details, send it for review and watch the status under Account.</p><br><form id="f" class="box"><input name="name" placeholder="Product name" required maxlength="60"><select name="category">${opts}</select><input name="price" type="number" min="0" max="999999" step="0.01" placeholder="Price in € (0 = free)" required><textarea name="description" rows="4" placeholder="Description" required maxlength="1000"></textarea><label>Product file (.jar, .zip or .yml, max. 20 MB)<input name="file" type="file" accept=".jar,.zip,.yml" required></label><input name="contact" placeholder="Your Discord username (services only)" maxlength="60" hidden><label>Product image (optional, PNG, JPG or WebP, max. 2 MB)<input name="image" type="file" accept="image/png,image/jpeg,image/webp"></label>${fields()}${adv()}<button>Send for review</button></form><p id="msg" role="status"></p>`;
     const f=document.getElementById('f');
+    wizard(f);
     f.category.onchange=()=>{
       const v=f.category.value==='Services';
       f.file.parentElement.hidden=v;f.file.required=!v;
@@ -553,7 +598,7 @@ async function render(){
     };
     f.onsubmit=async e=>{
       e.preventDefault();
-      const row=Object.fromEntries(new FormData(f)),file=row.file,btn=f.querySelector('button');
+      const row=Object.fromEntries(new FormData(f)),file=row.file,btn=f.querySelector('.wside button');
       delete row.file;
       const svc=row.category==='Services',contact=row.contact;delete row.contact;
       if(!svc)row.details=pick(new FormData(f));
