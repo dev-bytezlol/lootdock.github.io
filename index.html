@@ -45,9 +45,9 @@ footer{font-size:.85rem;color:var(--mute)}
 </style>
 </head>
 <body>
-<header><b>Lootdock</b><a href="#browse">Browse</a><a href="#saved">Saved</a><a href="#sell">Sell</a><a href="#requests">Requests</a><a href="#help">Help</a><a href="#alerts" id="alertLink" hidden>Alerts</a><a href="#inbox" id="inboxLink" hidden>Messages</a><a href="#staff" id="staffLink" hidden>Staff review</a><a href="#account" id="acc">Log in</a></header>
+<header><b>Lootdock</b><a href="#browse">Browse</a><a href="#saved">Saved</a><a href="#following">Following</a><a href="#sell">Sell</a><a href="#requests">Requests</a><a href="#help">Help</a><a href="#alerts" id="alertLink" hidden>Alerts</a><a href="#inbox" id="inboxLink" hidden>Messages</a><a href="#staff" id="staffLink" hidden>Staff review</a><a href="#account" id="acc">Log in</a></header>
 <main id="app">Loading…</main>
-<footer>Early test version: no payments yet. Not affiliated with Mojang or Microsoft. <a href="legal.html">Rules, privacy and imprint</a></footer>
+<footer>Early test version: PayPal runs in test mode. Not affiliated with Mojang or Microsoft. <a href="legal.html">Rules, privacy and imprint</a></footer>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 const db=supabase.createClient('https://urtgrorwlpiapntmmlkt.supabase.co','sb_publishable_7XUSgcljkwmn1pS6UidHtQ_tkjfXevv');
@@ -83,10 +83,15 @@ async function reviews(p,id){
   }
   const can=user&&(p.price==0||bought)&&p.owner!==user.id&&!data.some(x=>x.user_id===user.id);
   const box=document.createElement('section');
-  box.innerHTML=`<h1>Reviews</h1><p>${avg}</p>${data.map(x=>`<div class="row"><strong aria-label="${x.stars} of 5 stars">${'★'.repeat(x.stars)}${'☆'.repeat(5-x.stars)}</strong><p class="desc">${esc(x.body)}</p>${staff?`<button data-del="${x.id}">Delete</button>`:''}</div>`).join('')}${can?'<br><form id="rf"><select name="stars" aria-label="Stars"><option>5</option><option>4</option><option>3</option><option>2</option><option>1</option></select><textarea name="body" placeholder="Your review" required maxlength="500"></textarea><button>Post review</button></form>':''}<p id="rmsg" role="status"></p>`;
+  box.innerHTML=`<h1>Reviews</h1><p>${avg}</p>${data.map(x=>`<div class="row"><strong aria-label="${x.stars} of 5 stars">${'★'.repeat(x.stars)}${'☆'.repeat(5-x.stars)}</strong><p class="desc">${esc(x.body)}</p>${x.reply?`<p class="desc mute">Creator: ${esc(x.reply)}</p>`:user&&user.id===p.owner?`<form data-reply="${x.id}"><input name="a" placeholder="Reply as creator" required maxlength="500"><button>Reply</button></form>`:''}${staff?`<button data-del="${x.id}">Delete</button>`:''}</div>`).join('')}${can?'<br><form id="rf"><select name="stars" aria-label="Stars"><option>5</option><option>4</option><option>3</option><option>2</option><option>1</option></select><textarea name="body" placeholder="Your review" required maxlength="500"></textarea><button>Post review</button></form>':''}<p id="rmsg" role="status"></p>`;
   app.append(box);
   const fail=e=>{box.querySelector('#rmsg').textContent=e.message};
-  const f=box.querySelector('form');
+  const f=box.querySelector('#rf');
+  box.querySelectorAll('[data-reply]').forEach(x=>x.onsubmit=async e=>{
+    e.preventDefault();
+    const {error}=await db.rpc('reply_review',{rid:Number(x.dataset.reply),answer:x.a.value});
+    if(error)fail(error);else render();
+  });
   if(f)f.onsubmit=async e=>{
     e.preventDefault();
     const {error}=await db.from('reviews').insert({...Object.fromEntries(new FormData(f)),product_id:p.id});
@@ -243,13 +248,15 @@ function manage(rows){
   });
   document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{
     const p=rows.find(x=>x.id==b.dataset.edit),f=document.createElement('form');
-    f.innerHTML=`<br><input name="name" required maxlength="60" value="${esc(p.name)}"><input name="price" type="number" min="0" max="999999" step="0.01" required value="${esc(p.price)}"><textarea name="description" rows="4" required maxlength="1000">${esc(p.description)}</textarea><p>The product is offline until staff approves the change.</p><button>Save changes</button><p role="status"></p>`;
+    f.innerHTML=`<br><input name="name" required maxlength="60" value="${esc(p.name)}"><input name="price" type="number" min="0" max="999999" step="0.01" required value="${esc(p.price)}"><textarea name="description" rows="4" required maxlength="1000">${esc(p.description)}</textarea>${fields(p)}<p>The product is offline until staff approves the change.</p><button>Save changes</button><p role="status"></p>`;
     b.replaceWith(f);
     f.onsubmit=async e=>{
       e.preventDefault();
       const d=new FormData(f);
       const {error}=await db.rpc('edit_product',{pid:p.id,new_name:d.get('name'),new_description:d.get('description'),new_price:Number(d.get('price'))});
-      if(error)f.querySelector('[role=status]').textContent=error.message;else render();
+      let fail=error;
+      if(!fail)fail=(await db.rpc('set_details',{pid:p.id,t:d.get('tagline'),g:d.get('tags'),s:d.get('software'),v:d.get('mc_versions'),u:d.get('support')})).error;
+      if(fail)f.querySelector('[role=status]').textContent=fail.message;else render();
     };
   });
 }
@@ -370,6 +377,23 @@ async function orders(id){
   el.innerHTML=`<h1>Your purchases</h1>${mine.map(row).join('')||'<p>No purchases yet.</p>'}<h1>Your sales</h1><p>${sold.length} sales, €${sold.reduce((a,x)=>a+Number(x.amount),0).toFixed(2)} before PayPal fees</p>${sold.map(row).join('')}`;
 }
 
+const soft=['Paper','Spigot','Purpur','Folia','Velocity','Fabric'];
+const fields=(p={})=>`<input name="tagline" placeholder="Short summary" maxlength="100" value="${esc(p.tagline||'')}"><input name="tags" placeholder="Tags, e.g. lobby, economy" maxlength="100" value="${esc(p.tags||'')}"><select name="software" aria-label="Server software"><option value="">Server software</option>${soft.map(x=>`<option${p.software===x?' selected':''}>${x}</option>`).join('')}</select><input name="mc_versions" placeholder="Minecraft versions, e.g. 1.21" maxlength="40" value="${esc(p.mc_versions||'')}"><input name="support" placeholder="Support Discord invite (https://discord.gg/…)" pattern="https://discord\\.(gg|com/invite)/[A-Za-z0-9-]+" value="${esc(p.support||'')}">`;
+
+async function extras(p,id){
+  const box=document.createElement('section');
+  const info=[p.software,p.mc_versions,p.tags].filter(Boolean).map(esc).join(' · ');
+  box.innerHTML=`${info?`<p class="mute">${info}</p>`:''}${/^https:\/\/discord\.(gg|com\/invite)\//.test(p.support||'')?`<p><a href="${esc(p.support)}" target="_blank" rel="noopener">Support Discord</a></p>`:''}`;
+  app.append(box);
+  if(staff){
+    const b=document.createElement('button');b.textContent=p.featured?'Remove from featured':'Feature';
+    b.onclick=async()=>{const {error}=await db.from('products').update({featured:!p.featured}).eq('id',p.id);if(error)b.textContent=error.message;else render()};
+    box.append(b);
+  }
+  const {data}=await db.from('versions').select('*').eq('product_id',p.id).order('created_at',{ascending:false});
+  if(id===run&&data&&data.length)box.insertAdjacentHTML('beforeend','<h1>Version history</h1>'+data.map(v=>`<div class="row"><strong>${esc(v.version)}</strong><p class="desc">${esc(v.changelog)}</p></div>`).join(''));
+}
+
 async function render(){
   const id=++run,h=location.hash.slice(1);
   if(recovery){
@@ -427,7 +451,7 @@ async function render(){
     const {data:me}=await db.from('profiles').select('username').eq('user_id',user.id);
     if(id!==run)return;
     if(!me||!me.length){app.innerHTML='<h1>Publish a product</h1><p>First <a href="#account">choose your username</a>.</p>';return}
-    app.innerHTML=`<h1>Publish a product</h1><form id="f"><input name="name" placeholder="Product name" required maxlength="60"><select name="category">${opts}</select><input name="price" type="number" min="0" max="999999" step="0.01" placeholder="Price in € (0 = free)" required><textarea name="description" rows="4" placeholder="Description" required maxlength="1000"></textarea><label>Product file (.jar, .zip or .yml, max. 20 MB)<input name="file" type="file" accept=".jar,.zip,.yml" required></label><input name="contact" placeholder="Your Discord username (services only)" maxlength="60" hidden><label>Product image (optional, PNG, JPG or WebP, max. 2 MB)<input name="image" type="file" accept="image/png,image/jpeg,image/webp"></label><button>Send for review</button></form><p id="msg" role="status"></p>`;
+    app.innerHTML=`<h1>Publish a product</h1><form id="f"><input name="name" placeholder="Product name" required maxlength="60"><select name="category">${opts}</select><input name="price" type="number" min="0" max="999999" step="0.01" placeholder="Price in € (0 = free)" required><textarea name="description" rows="4" placeholder="Description" required maxlength="1000"></textarea><label>Product file (.jar, .zip or .yml, max. 20 MB)<input name="file" type="file" accept=".jar,.zip,.yml" required></label><input name="contact" placeholder="Your Discord username (services only)" maxlength="60" hidden><label>Product image (optional, PNG, JPG or WebP, max. 2 MB)<input name="image" type="file" accept="image/png,image/jpeg,image/webp"></label>${fields()}<button>Send for review</button></form><p id="msg" role="status"></p>`;
     const f=document.getElementById('f');
     f.category.onchange=()=>{
       const v=f.category.value==='Services';
@@ -484,6 +508,7 @@ async function render(){
       const label=()=>{fav.textContent=saved().includes(one.id)?'★ Saved':'☆ Save'};
       fav.onclick=()=>{
         const a=saved();
+        if(user)(a.includes(one.id)?db.from('favorites').delete().eq('product_id',one.id):db.from('favorites').insert({product_id:one.id})).then(()=>{});
         try{localStorage.setItem('saved',JSON.stringify(a.includes(one.id)?a.filter(x=>x!==one.id):[...a,one.id]))}catch(e){}
         label();
       };
@@ -513,8 +538,16 @@ async function render(){
       const more=data.filter(p=>p.owner===one.owner&&p.id!==one.id).slice(0,3);
       if(more.length)app.insertAdjacentHTML('beforeend','<h1>More from this creator</h1>'+more.map(p=>`<a class="row" href="#p${p.id}"><div><span>${price(p.price)}</span><strong>${esc(p.name)}</strong></div></a>`).join(''));
       if(user&&one.price>0&&one.category!=='Services')await payBox(one,id);
+      await extras(one,id);
       await reviews(one,id);
       if(id===run&&user)reportForm(one);
+      return;
+    }
+    if(h==='following'){
+      const {data:f}=user?await db.from('follows').select('creator'):{data:[]};
+      if(id!==run)return;
+      const ids=(f||[]).map(x=>x.creator),feed=data.filter(p=>ids.includes(p.owner));
+      app.innerHTML='<h1>Following</h1>'+(feed.map(p=>`<a class="row" href="#p${p.id}"><div><span>${price(p.price)}</span><strong>${esc(p.name)}</strong><small>by ${esc(p.creator)}</small></div></a>`).join('')||'<p>Follow a creator to see their products here.</p>');
       return;
     }
     if(h==='saved'){
@@ -529,16 +562,16 @@ async function render(){
       return;
     }
     const top=data.filter(p=>p.downloads>0).sort((a,b)=>b.downloads-a.downloads).slice(0,3);
-    app.innerHTML=`<section class="hero"><h1>Buy fair. Sell fair.</h1><p>Plugins, setups and configs for your Minecraft server. Every product is reviewed by staff.</p><a class="cta" href="#sell">Start selling</a></section>${top.length?`<h1>Popular</h1><div class="cards">${top.map(p=>`<a class="row" href="#p${p.id}">${p.img?`<img class="ico" src="${esc(p.img)}" alt="">`:`<div class="ico" aria-hidden="true">${esc(p.name[0].toUpperCase())}</div>`}<div><strong>${esc(p.name)}</strong><small>${price(p.price)}, downloads: ${p.downloads}</small></div></a>`).join('')}</div>`:''}<h1>Minecraft resources</h1><div class="layout"><nav class="box side" aria-label="Categories">${['',...cats].map(c=>`<button data-c="${c}" aria-pressed="${!c}">${c||'All'}<small class="mute">${data.filter(p=>!c||p.category===c).length}</small></button>`).join('')}</nav><div><div class="bar"><input id="q" placeholder="Search by product or creator" aria-label="Search"><select id="s" aria-label="Sort"><option value="new">Newest</option><option value="top">Most downloaded</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option><option value="free">Free only</option><option value="saved">Saved only</option></select></div><div id="list"></div></div></div>`;
+    app.innerHTML=`<section class="hero"><h1>Buy fair. Sell fair.</h1><p>Plugins, setups and configs for your Minecraft server. Every product is reviewed by staff.</p><a class="cta" href="#sell">Start selling</a></section>${data.some(p=>p.featured)?`<h1>Featured</h1><div class="cards">${data.filter(p=>p.featured).slice(0,3).map(p=>`<a class="row" href="#p${p.id}"><div><strong>${esc(p.name)}</strong><small>${esc(p.tagline||p.category)}</small></div></a>`).join('')}</div>`:''}${top.length?`<h1>Popular</h1><div class="cards">${top.map(p=>`<a class="row" href="#p${p.id}">${p.img?`<img class="ico" src="${esc(p.img)}" alt="">`:`<div class="ico" aria-hidden="true">${esc(p.name[0].toUpperCase())}</div>`}<div><strong>${esc(p.name)}</strong><small>${price(p.price)}, downloads: ${p.downloads}</small></div></a>`).join('')}</div>`:''}<h1>Minecraft resources</h1><div class="layout"><nav class="box side" aria-label="Categories">${['',...cats].map(c=>`<button data-c="${c}" aria-pressed="${!c}">${c||'All'}<small class="mute">${data.filter(p=>!c||p.category===c).length}</small></button>`).join('')}</nav><div><div class="bar"><input id="q" placeholder="Search by product or creator" aria-label="Search"><select id="s" aria-label="Sort"><option value="new">Newest</option><option value="top">Most downloaded</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option><option value="free">Free only</option><option value="saved">Saved only</option></select><select id="sw" aria-label="Software"><option value="">Any software</option>${soft.map(x=>`<option>${x}</option>`).join('')}</select></div><div id="list"></div></div></div>`;
     const q=document.getElementById('q'),sort=document.getElementById('s');
     let cat='',limit=20;
     const list=()=>{
       const t=q.value.toLowerCase(),v=sort.value;
-      const found=data.filter(p=>(!cat||p.category===cat)&&(v!=='free'||p.price==0)&&(v!=='saved'||saved().includes(p.id))&&(p.name+' '+p.description+' '+p.creator).toLowerCase().includes(t));
+      const found=data.filter(p=>(!cat||p.category===cat)&&(!document.getElementById('sw').value||p.software===document.getElementById('sw').value)&&(v!=='free'||p.price==0)&&(v!=='saved'||saved().includes(p.id))&&(p.name+' '+p.description+' '+p.creator+' '+(p.tags||'')+' '+(p.tagline||'')).toLowerCase().includes(t));
       if(v==='top')found.sort((a,b)=>(b.downloads||0)-(a.downloads||0));
       if(v==='low')found.sort((a,b)=>a.price-b.price);
       if(v==='high')found.sort((a,b)=>b.price-a.price);
-      document.getElementById('list').innerHTML=found.slice(0,limit).map(p=>`<a class="row" href="#p${p.id}">${p.img?`<img class="ico" src="${esc(p.img)}" alt="">`:`<div class="ico" aria-hidden="true">${esc(p.name[0].toUpperCase())}</div>`}<div><span>${price(p.price)}</span><strong>${esc(p.name)}${Date.now()-new Date(p.created_at)<6048e5?' <em class="new">New</em>':''}</strong><small>${esc(p.category)} by ${esc(p.creator)}, ${day(p)}, downloads: ${p.downloads||0}</small></div></a>`).join('')||'<p class="row">No products found.</p>';
+      document.getElementById('list').innerHTML=found.slice(0,limit).map(p=>`<a class="row" href="#p${p.id}">${p.img?`<img class="ico" src="${esc(p.img)}" alt="">`:`<div class="ico" aria-hidden="true">${esc(p.name[0].toUpperCase())}</div>`}<div><span>${price(p.price)}</span><strong>${esc(p.name)}${Date.now()-new Date(p.created_at)<6048e5?' <em class="new">New</em>':''}</strong><small>${esc(p.category)} by ${esc(p.creator)}, ${day(p)}, downloads: ${p.downloads||0}</small>${p.tagline?`<small>${esc(p.tagline)}</small>`:''}</div></a>`).join('')||'<p class="row">No products found.</p>';
       if(found.length>limit){
         const b=document.createElement('button');b.textContent='Load more';
         b.onclick=()=>{limit+=20;list()};
@@ -550,7 +583,7 @@ async function render(){
       app.querySelectorAll('[data-c]').forEach(y=>y.setAttribute('aria-pressed',y===x));
       list();
     });
-    q.oninput=sort.onchange=list;list();
+    q.oninput=sort.onchange=document.getElementById('sw').onchange=list;list();
   }
 }
 
@@ -561,6 +594,10 @@ async function start(session){
   document.getElementById('staffLink').hidden=!staff;
   document.getElementById('inboxLink').hidden=!user;
   document.getElementById('acc').textContent=user?'Account':'Log in';
+  if(user){
+    const {data}=await db.from('favorites').select('product_id');
+    if(data)try{localStorage.setItem('saved',JSON.stringify(data.map(x=>x.product_id)))}catch(e){}
+  }
   await finishPayment();
   render();
 }
