@@ -69,13 +69,30 @@ details summary{cursor:pointer;font-weight:600;margin-top:8px}
 header{flex-wrap:nowrap;overflow-x:auto;padding:10px 12px}
 header a,header b{white-space:nowrap}
 }
-@media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+.product{display:grid;grid-template-columns:minmax(0,2fr) minmax(240px,1fr);gap:20px;align-items:start}
+.product>.box:last-child{position:sticky;top:80px}
+.product button{width:100%}
+main>*{animation:in .25s ease-out}
+@keyframes in{from{opacity:0;transform:translateY(6px)}}
+.skel{display:grid;gap:16px}.skel i{height:96px;border-radius:14px;background:var(--line);animation:pulse 1s infinite alternate}
+@keyframes pulse{to{opacity:.4}}
+label{display:block;font-weight:600;margin-bottom:12px}
+label input{margin-top:6px;font-weight:400}
+main:has(#forgot){max-width:480px}
+.steps h1{font-size:1.1rem}
+.foot{display:flex;flex-wrap:wrap;gap:32px 64px;margin-bottom:20px}
+.foot>div{margin-right:auto}
+.foot strong{display:block;color:var(--ink);margin-bottom:6px}
+.foot a{display:block;color:var(--mute);text-decoration:none;padding:2px 0}
+.foot a:hover{color:var(--water)}
+@media (max-width:760px){.product{grid-template-columns:minmax(0,1fr)}.product>.box:last-child{position:static;order:-1}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
 <body>
 <header><b>Lootdock</b><a href="#browse">Browse</a><a href="#saved">Saved</a><a href="#following">Following</a><a href="#sell">Sell</a><a href="#requests">Requests</a><a href="#creators">Creators</a><a href="#help">Help</a><a href="#alerts" id="alertLink" hidden>Alerts</a><a href="#inbox" id="inboxLink" hidden>Messages</a><a href="#staff" id="staffLink" hidden>Staff review</a><a href="#account" id="acc">Log in</a></header>
-<main id="app">Loading…</main>
-<footer>Early test version: PayPal runs in test mode. Not affiliated with Mojang or Microsoft. <a href="legal.html">Rules, privacy and imprint</a></footer>
+<main id="app"><div class="skel" role="status" aria-label="Loading"><i></i><i></i><i></i></div></main>
+<footer><div class="foot"><div><strong>Lootdock</strong><p>Minecraft server resources, reviewed by staff.</p></div><nav><strong>Marketplace</strong><a href="#browse">Browse</a><a href="#creators">Creators</a><a href="#requests">Requests</a></nav><nav><strong>Support</strong><a href="#help">Help</a><a href="legal.html">Rules, privacy and imprint</a></nav></div><p>Early test version: PayPal runs in test mode. Not affiliated with Mojang or Microsoft.</p></footer>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 const db=supabase.createClient('https://urtgrorwlpiapntmmlkt.supabase.co','sb_publishable_7XUSgcljkwmn1pS6UidHtQ_tkjfXevv');
@@ -487,7 +504,7 @@ async function render(){
     const {data:me}=await db.from('profiles').select('username').eq('user_id',user.id);
     if(id!==run)return;
     if(!me||!me.length){app.innerHTML='<h1>Publish a product</h1><p>First <a href="#account">choose your username</a>.</p>';return}
-    app.innerHTML=`<h1>Publish a product</h1><form id="f"><input name="name" placeholder="Product name" required maxlength="60"><select name="category">${opts}</select><input name="price" type="number" min="0" max="999999" step="0.01" placeholder="Price in € (0 = free)" required><textarea name="description" rows="4" placeholder="Description" required maxlength="1000"></textarea><label>Product file (.jar, .zip or .yml, max. 20 MB)<input name="file" type="file" accept=".jar,.zip,.yml" required></label><input name="contact" placeholder="Your Discord username (services only)" maxlength="60" hidden><label>Product image (optional, PNG, JPG or WebP, max. 2 MB)<input name="image" type="file" accept="image/png,image/jpeg,image/webp"></label>${fields()}<button>Send for review</button></form><p id="msg" role="status"></p>`;
+    app.innerHTML=`<h1>Publish a product</h1><p class="mute">Fill in the details, send it for review and watch the status under Account.</p><br><form id="f" class="box"><input name="name" placeholder="Product name" required maxlength="60"><select name="category">${opts}</select><input name="price" type="number" min="0" max="999999" step="0.01" placeholder="Price in € (0 = free)" required><textarea name="description" rows="4" placeholder="Description" required maxlength="1000"></textarea><label>Product file (.jar, .zip or .yml, max. 20 MB)<input name="file" type="file" accept=".jar,.zip,.yml" required></label><input name="contact" placeholder="Your Discord username (services only)" maxlength="60" hidden><label>Product image (optional, PNG, JPG or WebP, max. 2 MB)<input name="image" type="file" accept="image/png,image/jpeg,image/webp"></label>${fields()}<button>Send for review</button></form><p id="msg" role="status"></p>`;
     const f=document.getElementById('f');
     f.category.onchange=()=>{
       const v=f.category.value==='Services';
@@ -539,7 +556,7 @@ async function render(){
     const day=p=>{const d=Math.floor((Date.now()-new Date(p.created_at))/864e5);return d<1?'today':d<2?'yesterday':d<30?d+' days ago':new Date(p.created_at).toLocaleDateString('en-GB')};
     const one=data.find(p=>'p'+p.id===h);
     if(one){
-      app.innerHTML=`<p><a href="#browse">Browse</a> / ${esc(one.category)}</p><h1>${esc(one.name)}</h1><div class="layout" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))"><div class="box">${one.img?`<img class="shot" src="${esc(one.img)}" alt="">`:''}<p class="desc">${esc(one.description)}</p></div><div class="box"><h1>${price(one.price)}</h1><p>By <a href="#u${one.owner}">${esc(one.creator)}</a></p><p class="mute">Added: ${day(one)}</p>${one.version?`<p class="mute">Version ${esc(one.version)}</p>`:''}${one.changelog?`<p class="desc">${esc(one.changelog)}</p>`:''}<p class="mute">Downloads: ${one.downloads||0}</p><br>${one.category==='Services'?(user?'<p id="contact">Loading contact…</p>':'<p><a href="#account">Log in</a> to contact the creator.</p>'):!user?`<p><a href="#account">Log in or sign up</a> to ${one.price>0?'buy':'download'}.</p>`:one.price>0?'<div id="pay">Loading…</div>':one.file_path?'<button id="dl">Download</button>':'<p>No file yet.</p>'}<p id="msg" role="status"></p></div></div>`;
+      app.innerHTML=`<p><a href="#browse">Browse</a> / ${esc(one.category)}</p><h1>${esc(one.name)}</h1><div class="product"><div class="box">${one.img?`<img class="shot" src="${esc(one.img)}" alt="">`:''}<p class="desc">${esc(one.description)}</p></div><div class="box"><h1>${price(one.price)}</h1><p>By <a href="#u${one.owner}">${esc(one.creator)}</a></p><p class="mute">Added: ${day(one)}</p>${one.version?`<p class="mute">Version ${esc(one.version)}</p>`:''}${one.changelog?`<p class="desc">${esc(one.changelog)}</p>`:''}<p class="mute">Downloads: ${one.downloads||0}</p><br>${one.category==='Services'?(user?'<p id="contact">Loading contact…</p>':'<p><a href="#account">Log in</a> to contact the creator.</p>'):!user?`<p><a href="#account">Log in or sign up</a> to ${one.price>0?'buy':'download'}.</p>`:one.price>0?'<div id="pay">Loading…</div>':one.file_path?'<button id="dl">Download</button>':'<p>No file yet.</p>'}<p id="msg" role="status"></p></div></div>`;
       const fav=document.createElement('button');
       const label=()=>{fav.textContent=saved().includes(one.id)?'★ Saved':'☆ Save'};
       fav.onclick=()=>{
@@ -601,7 +618,7 @@ async function render(){
       return;
     }
     const top=data.filter(p=>p.downloads>0).sort((a,b)=>b.downloads-a.downloads).slice(0,3);
-    app.innerHTML=`<section class="hero"><h1>Buy fair. Sell fair.</h1><p>Plugins, setups and configs for your Minecraft server. Every product is reviewed by staff.</p><a class="cta" href="#sell">Start selling</a></section>${data.some(p=>p.featured)?`<h1>Featured</h1><div class="cards">${data.filter(p=>p.featured).slice(0,3).map(p=>`<a class="row" href="#p${p.id}"><div><strong>${esc(p.name)}</strong><small>${esc(p.tagline||p.category)}</small></div></a>`).join('')}</div>`:''}${top.length?`<h1>Popular</h1><div class="cards">${top.map(p=>`<a class="row" href="#p${p.id}">${p.img?`<img loading="lazy" class="ico" src="${esc(p.img)}" alt="">`:`<div class="ico" aria-hidden="true">${esc(p.name[0].toUpperCase())}</div>`}<div><strong>${esc(p.name)}</strong><small>${price(p.price)}, downloads: ${p.downloads}</small></div></a>`).join('')}</div>`:''}<h1>Minecraft resources</h1><div class="layout"><nav class="box side" aria-label="Categories">${['',...cats].map(c=>`<button data-c="${c}" aria-pressed="${!c}">${c||'All'}<small class="mute">${data.filter(p=>!c||p.category===c).length}</small></button>`).join('')}</nav><div><div class="bar"><input id="q" placeholder="Search by product or creator" aria-label="Search"><select id="s" aria-label="Sort"><option value="new">Newest</option><option value="top">Most downloaded</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option><option value="free">Free only</option><option value="saved">Saved only</option></select><select id="sw" aria-label="Software"><option value="">Any software</option>${soft.map(x=>`<option>${x}</option>`).join('')}</select></div><p class="mute" id="count" role="status"></p><div id="list"></div></div></div>`;
+    app.innerHTML=`<section class="hero"><h1>Buy fair. Sell fair.</h1><p>Plugins, setups and configs for your Minecraft server. Every product is reviewed by staff.</p><a class="cta" href="#sell">Start selling</a></section>${data.some(p=>p.featured)?`<h1>Featured</h1><div class="cards">${data.filter(p=>p.featured).slice(0,3).map(p=>`<a class="row" href="#p${p.id}"><div><strong>${esc(p.name)}</strong><small>${esc(p.tagline||p.category)}</small></div></a>`).join('')}</div>`:''}${top.length?`<h1>Popular</h1><div class="cards">${top.map(p=>`<a class="row" href="#p${p.id}">${p.img?`<img loading="lazy" class="ico" src="${esc(p.img)}" alt="">`:`<div class="ico" aria-hidden="true">${esc(p.name[0].toUpperCase())}</div>`}<div><strong>${esc(p.name)}</strong><small>${price(p.price)}, downloads: ${p.downloads}</small></div></a>`).join('')}</div>`:''}<h1>Minecraft resources</h1><div class="layout"><nav class="box side" aria-label="Categories">${['',...cats].map(c=>`<button data-c="${c}" aria-pressed="${!c}">${c||'All'}<small class="mute">${data.filter(p=>!c||p.category===c).length}</small></button>`).join('')}</nav><div><div class="bar"><input id="q" placeholder="Search by product or creator" aria-label="Search"><select id="s" aria-label="Sort"><option value="new">Newest</option><option value="top">Most downloaded</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option><option value="free">Free only</option><option value="saved">Saved only</option></select><select id="sw" aria-label="Software"><option value="">Any software</option>${soft.map(x=>`<option>${x}</option>`).join('')}</select></div><p class="mute" id="count" role="status"></p><div id="list"></div></div></div><h1>How it works</h1><div class="cards steps"><div class="box"><h1>1. Find</h1>Browse and search without an account.</div><div class="box"><h1>2. Get</h1>Log in to download or buy.</div><div class="box"><h1>3. Create</h1>Publish your work. Staff reviews it first.</div></div>`;
     const q=document.getElementById('q'),sort=document.getElementById('s');
     let cat='',limit=20;
     const list=()=>{
@@ -652,7 +669,15 @@ db.auth.onAuthStateChange((event,s)=>{
   last=uid;
   setTimeout(()=>start(s),0);
 });
-onhashchange=()=>{scrollTo(0,0);render()};
+onhashchange=()=>{scrollTo(0,0);app.innerHTML='<div class="skel" role="status" aria-label="Loading"><i></i><i></i><i></i></div>';render()};
+app.addEventListener('change',e=>{
+  const t=e.target;
+  if(t.name!=='image'||!t.files)return;
+  const box=t.closest('label');box.querySelector('img')?.remove();
+  if(!t.files[0])return;
+  const i=document.createElement('img');i.className='shot';i.alt='Preview';i.src=URL.createObjectURL(t.files[0]);
+  i.onload=()=>URL.revokeObjectURL(i.src);box.append(i);
+});
 addEventListener('keydown',e=>{
   const q=document.getElementById('q');
   if(!q)return;
